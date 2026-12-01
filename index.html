@@ -1,119 +1,137 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="pl" data-enter>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#1a0f24">
-  <meta name="description" content="Złote Korwinki — konkurs na najlepsze klipy z gier. Zgłoś swój klip i głosuj w 22 kategoriach.">
-  <title>Złote Korwinki — konkurs na najlepszy klip</title>
+  <meta name="theme-color" content="#0e1410">
+  <meta name="description" content="Złote Korwinki: konkurs na najlepsze klipy z gier w 22 kategoriach. Wgraj klip lub wklej link, potem głosuj w galerii.">
+  <title>Złote Korwinki: konkurs na najlepsze klipy z gier</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/site.css?v=gala-1">
-  <script src="/app.js?v=gala-1" defer></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@100..150,500..900&family=Onest:wght@400..700&display=swap">
+  <link rel="stylesheet" href="/site.css?v=gala-2">
+  <script src="/app.js?v=gala-2" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Przejdź do treści</a>
-  <header class="navbar">
-    <div class="nav-content">
-      <a class="nav-brand" href="#zglos" aria-label="Złote Korwinki — strona główna"><span class="crown" aria-hidden="true"></span>Złote Korwinki</a>
-      <nav class="nav-tabs" aria-label="Główna nawigacja">
-        <button id="btn-tab-submit" class="nav-tab" type="button">Zgłoś klip</button>
-        <button id="btn-tab-gallery" class="nav-tab" type="button">Galeria</button>
-        <button id="btn-tab-admin" class="nav-tab" type="button">Admin</button>
+  <header class="bar">
+    <div class="bar-in">
+      <a class="brand" href="#zglos">
+        <svg class="mark" viewBox="0 0 28 22" aria-hidden="true"><path d="M1 5l7 6 6-10 6 10 7-6-2 16H3z" fill="currentColor"/></svg>
+        Złote Korwinki
+      </a>
+      <nav class="tabs" aria-label="Główna nawigacja">
+        <button id="btn-tab-submit" class="tab" type="button">Zgłoś klip</button>
+        <button id="btn-tab-gallery" class="tab" type="button">Galeria</button>
+        <button id="btn-tab-admin" class="tab" type="button">Admin</button>
       </nav>
     </div>
     <ol id="phase" class="phase" aria-label="Etap konkursu">
-      <li data-step="submit">Zgłoszenia</li>
-      <li data-step="vote">Głosowanie</li>
+      <li data-step="submit">Trwa przyjmowanie zgłoszeń</li>
+      <li data-step="vote">Trwa głosowanie</li>
     </ol>
   </header>
 
-  <main id="main" class="main-content">
-    <section id="section-submit" class="tab-section">
-      <div class="hero">
-        <h1>Twój najlepszy klip zasługuje na <em>złoto</em>.</h1>
-        <p>Wgraj nagranie albo wklej link, wybierz jedną z 22 kategorii i czekaj na głosowanie widzów.</p>
-      </div>
-
-      <div class="panel">
-        <p id="submission-status" class="notice hidden" role="status"></p>
-        <div id="submit-form-area">
-          <form id="clip-form" novalidate>
-            <fieldset id="clip-form-fields" disabled>
-              <div class="field">
-                <label for="caption">Tytuł klipu <span id="caption-count" class="count">0/120</span></label>
-                <input type="text" id="caption" name="caption" maxlength="120" placeholder="Np. Pentakill w ostatniej sekundzie" required>
-              </div>
-              <div class="field">
-                <label for="gallery_category">Kategoria</label>
-                <select id="gallery_category" name="gallery_category" required>
-                  <option value="" disabled selected>Wybierz kategorię…</option>
-                </select>
-              </div>
-
-              <div class="source-switch" role="group" aria-label="Źródło klipu">
-                <button type="button" id="src-file" class="chip on" aria-pressed="true">Plik z dysku</button>
-                <button type="button" id="src-link" class="chip" aria-pressed="false">Link</button>
-              </div>
-
-              <div id="pane-file" class="field">
-                <label class="drop" id="drop" for="media">
-                  <input type="file" id="media" name="media" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp">
-                  <span id="drop-text"><strong>Upuść plik tutaj</strong> albo kliknij, by wybrać.<small>MP4, WebM, MOV, JPG, PNG, WebP · do 100 MB</small></span>
-                  <span id="drop-preview" class="drop-preview hidden"></span>
-                </label>
-              </div>
-              <div id="pane-link" class="field hidden">
-                <label for="video_url">Link do klipu (YouTube, Twitch, Medal…)</label>
-                <input type="url" id="video_url" name="video_url" placeholder="https://">
-              </div>
-
-              <div id="progress" class="progress hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="progress-bar"></span></div>
-              <p id="form-error" class="error hidden" role="alert"></p>
-              <button type="submit" id="btn-submit-clip" class="btn-primary">Wyślij klip</button>
-            </fieldset>
-          </form>
+  <main id="main" class="main">
+    <section id="section-submit" class="view">
+      <div class="stage">
+        <div class="stage-copy">
+          <svg class="cup rise" style="--d:0ms" viewBox="0 0 80 96" aria-hidden="true">
+            <path d="M22 6h36v24c0 14-8 22-18 24-10-2-18-10-18-24z" fill="currentColor"/>
+            <path d="M22 12H8c0 12 5 20 15 22M58 12h14c0 12-5 20-15 22" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+            <path d="M36 54h8v16h-8z" fill="currentColor"/>
+            <path d="M24 70h32l4 10H20zM16 82h48v10H16z" fill="currentColor"/>
+          </svg>
+          <h1 class="rise" style="--d:60ms">Wybierz najlepsze klipy z gier. Zacznij od swojego.</h1>
+          <p class="lead rise" style="--d:150ms">Złote Korwinki to konkurs w 22 kategoriach, od Pentakilla po Rizz roku. Dodaj nagranie albo link, a po zamknięciu zgłoszeń widzowie zagłosują na zwycięzców.</p>
+          <ul class="facts rise" style="--d:230ms">
+            <li>Plik do 100 MB: MP4, WebM, MOV, JPG, PNG, WebP</li>
+            <li>Albo link do YouTube, Twitcha lub Medala</li>
+            <li>Jeden głos na klip z jednego urządzenia</li>
+          </ul>
         </div>
 
-        <div id="submit-success-area" class="success hidden">
-          <div class="medal" aria-hidden="true">★</div>
-          <h2>Klip przyjęty!</h2>
-          <p>Znajdziesz go w galerii. Pochwal się nim znajomym, zanim ruszy głosowanie.</p>
-          <div class="row">
-            <button id="btn-submit-another" class="btn-primary" type="button">Wyślij kolejny klip</button>
-            <button id="btn-go-gallery" class="btn-secondary" type="button">Zobacz galerię</button>
+        <div class="panel rise" style="--d:150ms">
+          <p id="submission-status" class="notice hidden" role="status"></p>
+          <div id="submit-form-area">
+            <form id="clip-form" novalidate>
+              <fieldset id="clip-form-fields" disabled>
+                <div class="field">
+                  <label for="caption">Tytuł klipu <span id="caption-count" class="count">0/120</span></label>
+                  <input type="text" id="caption" name="caption" maxlength="120" placeholder="Np. Pentakill w ostatniej sekundzie" required>
+                </div>
+                <div class="field">
+                  <label for="gallery_category">Kategoria</label>
+                  <select id="gallery_category" name="gallery_category" required>
+                    <option value="" disabled selected>Wybierz kategorię</option>
+                  </select>
+                </div>
+
+                <div class="source-switch" role="group" aria-label="Źródło klipu">
+                  <button type="button" id="src-file" class="seg on" aria-pressed="true">Plik z dysku</button>
+                  <button type="button" id="src-link" class="seg" aria-pressed="false">Link</button>
+                </div>
+
+                <div id="pane-file" class="field">
+                  <label class="drop" id="drop" for="media">
+                    <input type="file" id="media" name="media" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp">
+                    <span id="drop-text"><strong>Upuść plik tutaj</strong> albo kliknij, by wybrać</span>
+                    <span id="drop-preview" class="drop-preview hidden"></span>
+                  </label>
+                </div>
+                <div id="pane-link" class="field hidden">
+                  <label for="video_url">Link do klipu</label>
+                  <input type="url" id="video_url" name="video_url" placeholder="https://">
+                </div>
+
+                <div id="progress" class="progress hidden" role="progressbar" aria-label="Postęp wysyłania" aria-valuemin="0" aria-valuemax="100"><span id="progress-bar"></span></div>
+                <p id="form-error" class="error hidden" role="alert"></p>
+                <button type="submit" id="btn-submit-clip" class="btn-primary">Wyślij klip</button>
+              </fieldset>
+            </form>
+          </div>
+
+          <div id="submit-success-area" class="success hidden">
+            <svg class="stamp" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 25l7 7 13-15" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <h2>Klip przyjęty</h2>
+            <p>Już jest w galerii. Pokaż go znajomym, zanim ruszy głosowanie.</p>
+            <div class="row">
+              <button id="btn-submit-another" class="btn-primary" type="button">Wyślij kolejny klip</button>
+              <button id="btn-go-gallery" class="btn-secondary" type="button">Zobacz galerię</button>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="section-gallery" class="tab-section hidden">
-      <div class="hero sm">
+    <section id="section-gallery" class="view hidden">
+      <div class="gal-head">
         <h2>Galeria konkursowa</h2>
         <p id="gallery-subtitle"></p>
       </div>
-
-      <div class="chips-wrap">
-        <div id="chips" class="chips" role="group" aria-label="Filtr kategorii"></div>
+      <div class="gal">
+        <nav id="chips" class="idx" aria-label="Kategorie"></nav>
+        <div class="gal-main">
+          <p id="gallery-error" class="error hidden" role="alert"></p>
+          <div id="gallery-grid" class="gallery-grid"></div>
+          <div id="gallery-empty" class="empty hidden">
+            <h3>Ta kategoria czeka na pierwszy klip</h3>
+            <p>Może to będzie Twój.</p>
+            <button id="btn-empty-submit" class="btn-primary" type="button">Zgłoś klip</button>
+          </div>
+          <div id="gallery-sentinel" aria-hidden="true"></div>
+          <div class="row"><button id="btn-load-more" class="btn-secondary hidden" type="button">Pokaż więcej</button></div>
+        </div>
       </div>
-
-      <p id="gallery-error" class="error hidden" role="alert"></p>
-      <div id="gallery-grid" class="gallery-grid"></div>
-      <div id="gallery-empty" class="empty hidden">
-        <div class="medal" aria-hidden="true">☆</div>
-        <h3>Tu jeszcze pusto</h3>
-        <p>Ta kategoria czeka na pierwszy klip. Może Twój?</p>
-        <button id="btn-empty-submit" class="btn-primary" type="button">Zgłoś klip</button>
-      </div>
-      <div id="gallery-sentinel" aria-hidden="true"></div>
-      <div class="row"><button id="btn-load-more" class="btn-secondary hidden" type="button">Pokaż więcej</button></div>
     </section>
 
-    <section id="section-admin" class="tab-section hidden">
-      <div class="hero sm">
+    <section id="section-admin" class="view hidden">
+      <div class="gal-head">
         <h2>Panel administratora</h2>
         <p>Zarządzaj zgłoszeniami, głosami i etapami konkursu.</p>
       </div>
-      <div class="panel">
+      <div class="panel wide">
         <form id="admin-login-form">
           <div class="field"><label for="admin-username">Login</label><input id="admin-username" name="username" autocomplete="username" required></div>
           <div class="field"><label for="admin-password">Hasło</label><input id="admin-password" name="password" type="password" autocomplete="current-password" required></div>
@@ -136,7 +154,6 @@
             </div>
             <details><summary>Ustawienia poszczególnych kategorii</summary><div id="admin-voting-categories"></div></details>
           </div>
-
           <h3>Zgłoszone klipy</h3>
           <div id="admin-clips"></div>
           <p id="admin-clips-empty" class="notice hidden">Nie ma jeszcze żadnych klipów.</p>
@@ -150,11 +167,13 @@
       </div>
     </section>
 
-    <p class="site-footer">Złote Korwinki · konkurs na najlepszy klip</p>
+    <p class="foot">Złote Korwinki, konkurs na najlepszy klip</p>
   </main>
 
   <dialog id="lightbox" aria-label="Podgląd klipu">
-    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Zamknij podgląd">×</button>
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Zamknij podgląd">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
     <div id="lightbox-body"></div>
   </dialog>
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>

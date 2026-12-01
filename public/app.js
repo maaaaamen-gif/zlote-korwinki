@@ -236,7 +236,7 @@ function createThumb(clip) {
     const play = document.createElement("span");
     play.className = "play";
     play.setAttribute("aria-hidden", "true");
-    play.textContent = "▶";
+    play.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z" fill="currentColor"/></svg>';
     thumb.append(play);
   }
   thumb.addEventListener("click", () => openLightbox(clip));
@@ -272,20 +272,20 @@ function createClipCard(clip, rank) {
     const vote = document.createElement("button");
     vote.type = "button";
     vote.className = `btn-secondary vote-button${clip.hasVoted ? " voted" : ""}`;
-    vote.textContent = clip.hasVoted ? "✓ Zagłosowano" : "Głosuj";
+    vote.textContent = clip.hasVoted ? "Zagłosowano" : "Głosuj";
     vote.disabled = clip.hasVoted;
     vote.addEventListener("click", async () => {
       vote.disabled = true;
       try {
         const result = await api(`/api/clips/${encodeURIComponent(clip.id)}/vote`, { method: "POST" });
         count.textContent = `${result.votes} ${result.votes === 1 ? "głos" : "głosów"}`;
-        vote.textContent = "✓ Zagłosowano";
+        vote.textContent = "Zagłosowano";
         vote.classList.add("voted");
         toast("Twój głos został zapisany.", "ok");
       } catch (error) {
         toast(error.message, "err");
         if (error.status === 409) {
-          vote.textContent = "✓ Zagłosowano";
+          vote.textContent = "Zagłosowano";
           vote.classList.add("voted");
         } else {
           vote.disabled = false;
@@ -305,7 +305,7 @@ function renderChips() {
   chips.replaceChildren(...["", ...state.categories].map((category) => {
     const chip = document.createElement("button");
     chip.type = "button";
-    chip.className = `chip${state.filter === category ? " on" : ""}`;
+    chip.className = state.filter === category ? "on" : "";
     chip.textContent = category || "Wszystkie";
     chip.setAttribute("aria-pressed", String(state.filter === category));
     chip.addEventListener("click", () => {
@@ -501,4 +501,5 @@ $("#btn-admin-next").addEventListener("click", () => { if (state.adminMore) { st
   }
   renderChips();
   showTab(TABS[location.hash.slice(1)] ?? "submit", false);
+  setTimeout(() => document.documentElement.removeAttribute("data-enter"), 1400);
 })();
