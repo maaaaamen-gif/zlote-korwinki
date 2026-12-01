@@ -3,202 +3,160 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Konkurs na Najlepszy Klip</title>
+  <meta name="theme-color" content="#1a0f24">
+  <meta name="description" content="Złote Korwinki — konkurs na najlepsze klipy z gier. Zgłoś swój klip i głosuj w 22 kategoriach.">
+  <title>Złote Korwinki — konkurs na najlepszy klip</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="stylesheet" href="/site.css?v=category-voting-2">
-  <script src="/app.js?v=category-voting-2" defer></script>
+  <link rel="stylesheet" href="/site.css?v=gala-1">
+  <script src="/app.js?v=gala-1" defer></script>
 </head>
 <body>
+  <a class="skip" href="#main">Przejdź do treści</a>
+  <header class="navbar">
+    <div class="nav-content">
+      <a class="nav-brand" href="#zglos" aria-label="Złote Korwinki — strona główna"><span class="crown" aria-hidden="true"></span>Złote Korwinki</a>
+      <nav class="nav-tabs" aria-label="Główna nawigacja">
+        <button id="btn-tab-submit" class="nav-tab" type="button">Zgłoś klip</button>
+        <button id="btn-tab-gallery" class="nav-tab" type="button">Galeria</button>
+        <button id="btn-tab-admin" class="nav-tab" type="button">Admin</button>
+      </nav>
+    </div>
+    <ol id="phase" class="phase" aria-label="Etap konkursu">
+      <li data-step="submit">Zgłoszenia</li>
+      <li data-step="vote">Głosowanie</li>
+    </ol>
+  </header>
 
-  <div class="site-wrapper">
-    <!-- Navbar / Tab Switcher -->
-    <nav class="navbar">
-      <div class="nav-content">
-        <div class="nav-brand" id="brand-name"><!-- populated by JS --></div>
-        <div class="nav-tabs">
-          <button id="btn-tab-submit" class="nav-tab active">Prześlij Klip</button>
-          <button id="btn-tab-gallery" class="nav-tab">Głosowanie i Galeria</button>
-          <button id="btn-tab-admin" class="nav-tab">Administracja</button>
+  <main id="main" class="main-content">
+    <section id="section-submit" class="tab-section">
+      <div class="hero">
+        <h1>Twój najlepszy klip zasługuje na <em>złoto</em>.</h1>
+        <p>Wgraj nagranie albo wklej link, wybierz jedną z 22 kategorii i czekaj na głosowanie widzów.</p>
+      </div>
+
+      <div class="panel">
+        <p id="submission-status" class="notice hidden" role="status"></p>
+        <div id="submit-form-area">
+          <form id="clip-form" novalidate>
+            <fieldset id="clip-form-fields" disabled>
+              <div class="field">
+                <label for="caption">Tytuł klipu <span id="caption-count" class="count">0/120</span></label>
+                <input type="text" id="caption" name="caption" maxlength="120" placeholder="Np. Pentakill w ostatniej sekundzie" required>
+              </div>
+              <div class="field">
+                <label for="gallery_category">Kategoria</label>
+                <select id="gallery_category" name="gallery_category" required>
+                  <option value="" disabled selected>Wybierz kategorię…</option>
+                </select>
+              </div>
+
+              <div class="source-switch" role="group" aria-label="Źródło klipu">
+                <button type="button" id="src-file" class="chip on" aria-pressed="true">Plik z dysku</button>
+                <button type="button" id="src-link" class="chip" aria-pressed="false">Link</button>
+              </div>
+
+              <div id="pane-file" class="field">
+                <label class="drop" id="drop" for="media">
+                  <input type="file" id="media" name="media" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp">
+                  <span id="drop-text"><strong>Upuść plik tutaj</strong> albo kliknij, by wybrać.<small>MP4, WebM, MOV, JPG, PNG, WebP · do 100 MB</small></span>
+                  <span id="drop-preview" class="drop-preview hidden"></span>
+                </label>
+              </div>
+              <div id="pane-link" class="field hidden">
+                <label for="video_url">Link do klipu (YouTube, Twitch, Medal…)</label>
+                <input type="url" id="video_url" name="video_url" placeholder="https://">
+              </div>
+
+              <div id="progress" class="progress hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span id="progress-bar"></span></div>
+              <p id="form-error" class="error hidden" role="alert"></p>
+              <button type="submit" id="btn-submit-clip" class="btn-primary">Wyślij klip</button>
+            </fieldset>
+          </form>
+        </div>
+
+        <div id="submit-success-area" class="success hidden">
+          <div class="medal" aria-hidden="true">★</div>
+          <h2>Klip przyjęty!</h2>
+          <p>Znajdziesz go w galerii. Pochwal się nim znajomym, zanim ruszy głosowanie.</p>
+          <div class="row">
+            <button id="btn-submit-another" class="btn-primary" type="button">Wyślij kolejny klip</button>
+            <button id="btn-go-gallery" class="btn-secondary" type="button">Zobacz galerię</button>
+          </div>
         </div>
       </div>
-    </nav>
+    </section>
 
-    <!-- Main Content -->
-    <main class="main-content">
-      
-      <!-- SUBMIT SECTION -->
-      <section id="section-submit" class="tab-section active">
-        <div class="hero-header">
-          <span class="badge">Pokaż na co Cię stać</span>
-          <h1 class="hero-title">Prześlij Swoje Najlepsze <span class="highlight">Klipy z Gier</span></h1>
-          <p class="hero-subtitle">Prześlij wideo lub wrzuć link, wybierz kategorię i przygotuj się na wielki konkurs klipów. Niech wygra najlepszy.</p>
-        </div>
+    <section id="section-gallery" class="tab-section hidden">
+      <div class="hero sm">
+        <h2>Galeria konkursowa</h2>
+        <p id="gallery-subtitle"></p>
+      </div>
 
-        <div class="form-container glass-panel">
-          <div id="submit-form-area">
-            <p id="submission-status" class="status-message hidden" role="status"></p>
-            <form id="clip-form" novalidate>
-              <fieldset id="clip-form-fields" disabled>
-                <div class="form-group">
-                  <label for="caption">Tytuł Klipu</label>
-                  <input type="text" id="caption" name="caption" placeholder="Nadaj swojemu klipowi chwytliwy tytuł" required>
-                </div>
+      <div class="chips-wrap">
+        <div id="chips" class="chips" role="group" aria-label="Filtr kategorii"></div>
+      </div>
 
-                <div class="form-group">
-                  <label for="gallery_category">Kategoria</label>
-                  <div class="select-wrapper">
-                    <select id="gallery_category" name="gallery_category" required>
-                      <option value="" disabled selected>Wybierz kategorię...</option>
-                      <!-- populated by JS -->
-                    </select>
-                  </div>
-                </div>
+      <p id="gallery-error" class="error hidden" role="alert"></p>
+      <div id="gallery-grid" class="gallery-grid"></div>
+      <div id="gallery-empty" class="empty hidden">
+        <div class="medal" aria-hidden="true">☆</div>
+        <h3>Tu jeszcze pusto</h3>
+        <p>Ta kategoria czeka na pierwszy klip. Może Twój?</p>
+        <button id="btn-empty-submit" class="btn-primary" type="button">Zgłoś klip</button>
+      </div>
+      <div id="gallery-sentinel" aria-hidden="true"></div>
+      <div class="row"><button id="btn-load-more" class="btn-secondary hidden" type="button">Pokaż więcej</button></div>
+    </section>
 
-                <div class="media-upload-section">
-                  <p class="media-instruction">Wgraj plik lub podaj link do klipu — pliki są przechowywane w MongoDB.</p>
+    <section id="section-admin" class="tab-section hidden">
+      <div class="hero sm">
+        <h2>Panel administratora</h2>
+        <p>Zarządzaj zgłoszeniami, głosami i etapami konkursu.</p>
+      </div>
+      <div class="panel">
+        <form id="admin-login-form">
+          <div class="field"><label for="admin-username">Login</label><input id="admin-username" name="username" autocomplete="username" required></div>
+          <div class="field"><label for="admin-password">Hasło</label><input id="admin-password" name="password" type="password" autocomplete="current-password" required></div>
+          <p id="admin-login-error" class="error hidden" role="alert"></p>
+          <button type="submit" class="btn-primary">Zaloguj się</button>
+        </form>
 
-                  <div class="form-group">
-                    <label for="media">Wgraj plik wideo/zdjęcie</label>
-                    <input type="file" id="media" name="media" accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp" class="file-input">
-                  </div>
-
-                  <div class="divider"><span>LUB</span></div>
-
-                  <div class="form-group">
-                    <label for="video_url">Link do Klipu (YouTube, Twitch, Medal, itp.)</label>
-                    <input type="url" id="video_url" name="video_url" placeholder="https://...">
-                  </div>
-                </div>
-
-                <div id="form-error" class="error-message hidden"></div>
-
-                <button type="submit" id="btn-submit-clip" class="btn-primary">
-                  <span>Prześlij Klip</span>
-                </button>
-              </fieldset>
-            </form>
+        <div id="admin-dashboard" class="hidden">
+          <div class="admin-bar"><h3>Ustawienia konkursu</h3><button id="btn-admin-logout" type="button" class="btn-secondary">Wyloguj</button></div>
+          <p id="admin-settings-error" class="error hidden" role="alert"></p>
+          <div class="admin-setting">
+            <div><strong>Przesyłanie klipów</strong><p id="admin-uploads-status"></p></div>
+            <button id="btn-toggle-uploads" type="button" class="btn-secondary"></button>
+          </div>
+          <div class="admin-setting"><div><strong>Głosowanie w kategoriach</strong><p id="admin-voting-status"></p></div></div>
+          <div class="admin-voting">
+            <div class="row left">
+              <button id="btn-enable-all-voting" type="button" class="btn-secondary">Włącz wszystkie</button>
+              <button id="btn-disable-all-voting" type="button" class="btn-secondary">Wyłącz wszystkie</button>
+            </div>
+            <details><summary>Ustawienia poszczególnych kategorii</summary><div id="admin-voting-categories"></div></details>
           </div>
 
-          <div id="submit-success-area" class="success-message hidden">
-            <div class="success-icon">
-              <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-            </div>
-            <h2>Zgłoszenie Odebrane!</h2>
-            <p>Twój klip został pomyślnie zgłoszony do konkursu.</p>
-            <p id="share-prompt" class="hidden">Podziel się ze znajomymi, aby zbudować hype przed rozpoczęciem głosowania!</p>
-            <div class="action-buttons">
-              <button id="btn-submit-another" class="btn-primary">Prześlij Kolejny Klip</button>
-              <button id="btn-go-gallery" class="btn-secondary">Przejdź do Galerii</button>
-            </div>
+          <h3>Zgłoszone klipy</h3>
+          <div id="admin-clips"></div>
+          <p id="admin-clips-empty" class="notice hidden">Nie ma jeszcze żadnych klipów.</p>
+          <p id="admin-clips-error" class="error hidden" role="alert"></p>
+          <div class="row">
+            <button id="btn-admin-previous" type="button" class="btn-secondary">Poprzednia</button>
+            <span id="admin-page-label"></span>
+            <button id="btn-admin-next" type="button" class="btn-secondary">Następna</button>
           </div>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <!-- GALLERY SECTION -->
-      <section id="section-gallery" class="tab-section hidden">
-        <div class="hero-header sm">
-          <h2 class="hero-title">Galeria <span class="highlight">Konkursowa</span></h2>
-          <p id="gallery-subtitle" class="hero-subtitle">Obejrzyj wszystkie zgłoszenia z konkursu.</p>
-        </div>
+    <p class="site-footer">Złote Korwinki · konkurs na najlepszy klip</p>
+  </main>
 
-        <div class="gallery-controls">
-          <div class="filter-group">
-            <label for="filter-category">Filtruj wg kategorii:</label>
-            <div class="select-wrapper">
-              <select id="filter-category">
-                <option value="">Wszystkie Kategorie</option>
-                <!-- populated by JS -->
-              </select>
-            </div>
-          </div>
-        </div>
-        <p id="gallery-error" class="error-message hidden" role="alert"></p>
-
-        <div id="gallery-grid" class="gallery-grid">
-          <!-- Populated by JS -->
-        </div>
-
-        <div id="gallery-loading" class="gallery-loading hidden">
-          <div class="spinner"></div>
-          <p>Ładowanie klipów...</p>
-        </div>
-
-        <div id="gallery-empty" class="gallery-empty hidden">
-          <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><line x1="2" y1="7" x2="7" y2="7"></line><line x1="2" y1="17" x2="7" y2="17"></line><line x1="17" y1="17" x2="22" y2="17"></line><line x1="17" y1="7" x2="22" y2="7"></line></svg>
-          <h3>Nie znaleziono klipów</h3>
-          <p>Bądź pierwszy, który prześle klip w tej kategorii!</p>
-        </div>
-
-        <div class="load-more-container">
-          <button id="btn-load-more" class="btn-secondary hidden">Załaduj Więcej</button>
-        </div>
-      </section>
-
-      <section id="section-admin" class="tab-section hidden">
-        <div class="hero-header sm">
-          <h2 class="hero-title">Panel <span class="highlight">administratora</span></h2>
-          <p class="hero-subtitle">Zarządzaj zgłoszeniami, głosami i etapami konkursu.</p>
-        </div>
-
-        <div class="form-container glass-panel">
-          <form id="admin-login-form">
-            <div class="form-group">
-              <label for="admin-username">Login administratora</label>
-              <input id="admin-username" name="username" autocomplete="username" required>
-            </div>
-            <div class="form-group">
-              <label for="admin-password">Hasło</label>
-              <input id="admin-password" name="password" type="password" autocomplete="current-password" required>
-            </div>
-            <p id="admin-login-error" class="error-message hidden" role="alert"></p>
-            <button type="submit" class="btn-primary">Zaloguj</button>
-          </form>
-
-          <div id="admin-dashboard" class="hidden">
-            <div class="admin-toolbar">
-              <h3>Ustawienia konkursu</h3>
-              <button id="btn-admin-logout" type="button" class="btn-secondary">Wyloguj</button>
-            </div>
-            <p id="admin-settings-error" class="error-message hidden" role="alert"></p>
-            <div class="admin-setting">
-              <div>
-                <strong>Przesyłanie klipów</strong>
-                <p id="admin-uploads-status"></p>
-              </div>
-              <button id="btn-toggle-uploads" type="button" class="btn-secondary"></button>
-            </div>
-            <div class="admin-setting">
-              <div>
-                <strong>Głosowanie w kategoriach</strong>
-                <p id="admin-voting-status"></p>
-              </div>
-            </div>
-            <div id="admin-voting-controls" class="admin-voting-controls">
-              <div class="admin-voting-bulk">
-                <button id="btn-enable-all-voting" type="button" class="btn-secondary">Włącz wszystkie</button>
-                <button id="btn-disable-all-voting" type="button" class="btn-secondary">Wyłącz wszystkie</button>
-              </div>
-              <details class="admin-voting-category-list">
-                <summary>Rozwiń ustawienia poszczególnych kategorii</summary>
-                <div id="admin-voting-categories" class="admin-voting-categories"></div>
-              </details>
-            </div>
-
-            <h3>Zgłoszone klipy</h3>
-            <div id="admin-clips" class="admin-clips"></div>
-            <p id="admin-clips-empty" class="status-message hidden">Nie ma jeszcze żadnych klipów.</p>
-            <p id="admin-clips-error" class="error-message hidden" role="alert"></p>
-            <div class="admin-pagination">
-              <button id="btn-admin-previous" type="button" class="btn-secondary">Poprzednie</button>
-              <span id="admin-page-label"></span>
-              <button id="btn-admin-next" type="button" class="btn-secondary">Następne</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <p class="site-footer">Konkurs na Najlepszy Klip</p>
-    </main>
-  </div>
+  <dialog id="lightbox" aria-label="Podgląd klipu">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Zamknij podgląd">×</button>
+    <div id="lightbox-body"></div>
+  </dialog>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 </body>
 </html>
