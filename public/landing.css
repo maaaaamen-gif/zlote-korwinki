@@ -31,16 +31,16 @@ body {
   inset: 0;
   z-index: 0;
   display: grid;
-  grid-template-columns: repeat(9, 1fr);
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 14.1vw;
   gap: 3px;
   overflow: hidden;
   opacity: 0;
-  filter: saturate(1.2) brightness(.55) contrast(1.05);
+  filter: saturate(1.2) brightness(.7) contrast(1.05);
   transition: opacity 1s var(--ease-out);
 }
 
-.landing-bg.has-videos { opacity: .55; }
+.landing-bg.has-videos { opacity: .65; }
 .landing-bg video {
   width: 100%;
   height: 100%;
@@ -164,7 +164,7 @@ body {
 }
 
 @media (max-width: 760px) {
-  .landing-bg { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); }
+  .landing-bg { grid-template-columns: repeat(2, 1fr); grid-auto-rows: 28.2vw; }
 }
 @media (prefers-reduced-motion: reduce) {
   .landing-panel, .landing h1, .landing-aura i { animation: none; }
