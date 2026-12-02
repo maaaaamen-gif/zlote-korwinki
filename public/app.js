@@ -579,9 +579,18 @@ function renderBgGrid() {
   grid.replaceChildren(...Array.from({ length: count }, (_, index) => {
     const clip = shuffled[index % shuffled.length];
     const video = document.createElement("video");
-    Object.assign(video, { src: clip.mediaUrl, muted: true, loop: true, autoplay: true, playsInline: true, preload: "auto" });
+    Object.assign(video, {
+      src: clip.mediaUrl,
+      muted: true,
+      loop: !reduceMotion,
+      autoplay: !reduceMotion,
+      playsInline: true,
+      preload: "auto",
+    });
     video.setAttribute("aria-hidden", "true");
-    video.addEventListener("loadeddata", () => { if (state.tab === "submit") video.play().catch(() => {}); });
+    video.addEventListener("loadeddata", () => {
+      if (!reduceMotion && state.tab === "submit") video.play().catch(() => {});
+    });
     return video;
   }));
   document.body.classList.add("has-videos");
@@ -591,7 +600,7 @@ function playBgVideos() { document.querySelectorAll("#bgGrid video").forEach((vi
 function pauseBgVideos() { document.querySelectorAll("#bgGrid video").forEach((video) => video.pause()); }
 
 async function initBgGrid() {
-  if (reduceMotion || !bgGridCellCount()) return;
+  if (!bgGridCellCount()) return;
   try {
     const result = await api("/api/clips?limit=50");
     bgVideoClips = result.clips.filter((clip) => clip.mediaUrl && clip.mediaType?.startsWith("video/"));

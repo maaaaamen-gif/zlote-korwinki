@@ -59,7 +59,6 @@ h1, h2, h3 {
 body.tab-submit.has-videos .bg-grid { opacity: .55; }
 @media (max-width: 1200px) { .bg-grid { --cols: 6; --rows: 3; } }
 @media (max-width: 760px) { .bg-grid { --cols: 3; --rows: 3; } }
-@media (max-width: 460px) { .bg-grid { display: none; } }
 
 /* ---------- Żywe, przesuwające się tło ---------- */
 .aura { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--bg); transition: opacity .6s ease; }
