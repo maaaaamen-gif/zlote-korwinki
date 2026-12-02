@@ -39,6 +39,8 @@ function youtubeId(url) {
 /* ---------- Nawigacja ---------- */
 function showTab(tab, push = true) {
   state.tab = tab;
+  document.body.classList.toggle("tab-submit", tab === "submit");
+  if (tab === "submit") playBgVideos(); else pauseBgVideos();
   for (const name of ["submit", "gallery", "admin"]) {
     $(`#section-${name}`).classList.toggle("hidden", name !== tab);
     const button = $(`#btn-tab-${name}`);
@@ -551,6 +553,60 @@ function initParallax() {
   });
 }
 
+/* ---------- Losowa siatka klipów w tle strony głównej ---------- */
+let bgVideoClips = [];
+
+function bgGridCellCount() {
+  const grid = $("#bgGrid");
+  if (!grid || getComputedStyle(grid).display === "none") return 0;
+  const style = getComputedStyle(grid);
+  const cols = Number.parseInt(style.getPropertyValue("--cols"), 10) || 0;
+  const rows = Number.parseInt(style.getPropertyValue("--rows"), 10) || 0;
+  return cols * rows;
+}
+
+function renderBgGrid() {
+  const grid = $("#bgGrid");
+  if (!grid) return;
+  const count = bgGridCellCount();
+  if (!count || bgVideoClips.length === 0) {
+    grid.replaceChildren();
+    document.body.classList.remove("has-videos");
+    return;
+  }
+  if (grid.childElementCount === count) return;
+  const shuffled = [...bgVideoClips].sort(() => Math.random() - 0.5);
+  grid.replaceChildren(...Array.from({ length: count }, (_, index) => {
+    const clip = shuffled[index % shuffled.length];
+    const video = document.createElement("video");
+    Object.assign(video, { src: clip.mediaUrl, muted: true, loop: true, autoplay: true, playsInline: true, preload: "auto" });
+    video.setAttribute("aria-hidden", "true");
+    video.addEventListener("loadeddata", () => { if (state.tab === "submit") video.play().catch(() => {}); });
+    return video;
+  }));
+  document.body.classList.add("has-videos");
+}
+
+function playBgVideos() { document.querySelectorAll("#bgGrid video").forEach((video) => video.play().catch(() => {})); }
+function pauseBgVideos() { document.querySelectorAll("#bgGrid video").forEach((video) => video.pause()); }
+
+async function initBgGrid() {
+  if (reduceMotion || !bgGridCellCount()) return;
+  try {
+    const result = await api("/api/clips?limit=50");
+    bgVideoClips = result.clips.filter((clip) => clip.mediaUrl && clip.mediaType?.startsWith("video/"));
+  } catch {
+    bgVideoClips = [];
+  }
+  renderBgGrid();
+}
+
+let bgResizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(bgResizeTimer);
+  bgResizeTimer = setTimeout(renderBgGrid, 300);
+});
+
 /* ---------- Start ---------- */
 (async function init() {
   try { state.categories = (await api("/api/categories")).categories; } catch { toast("Nie udało się pobrać kategorii. Odśwież stronę.", "err"); }
@@ -560,6 +616,7 @@ function initParallax() {
   renderChips();
   spawnSparks();
   initParallax();
+  initBgGrid();
   showTab(TABS[location.hash.slice(1)] ?? "submit", false);
   setTimeout(() => document.documentElement.removeAttribute("data-enter"), 1400);
 })();
