@@ -13,7 +13,7 @@ async function loadLandingBackground() {
 
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const shuffled = [...clips].sort(() => Math.random() - 0.5);
-    const count = window.innerWidth <= 760 ? 16 : 28;
+    const count = 9;
     grid.replaceChildren(...Array.from({ length: count }, (_, index) => {
       const clip = shuffled[index % shuffled.length];
       const video = document.createElement("video");
