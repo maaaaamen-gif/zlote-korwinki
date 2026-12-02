@@ -42,27 +42,8 @@ h1, h2, h3 {
   letter-spacing: -.02em; margin: 0; text-wrap: balance;
 }
 
-/* ---------- Siatka losowych klipów w tle (tylko strona główna) ---------- */
-.bg-grid {
-  --cols: 9; --rows: 3;
-  position: fixed; inset: 0; z-index: 0; overflow: hidden;
-  display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr); gap: 3px;
-  opacity: 0; filter: saturate(1.2) brightness(.55) contrast(1.05);
-  transition: opacity 1s var(--ease-out);
-  background: var(--bg);
-}
-.bg-grid video { width: 100%; height: 100%; object-fit: cover; display: block; background: #000; }
-.bg-grid::after {
-  content: ""; position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(5, 7, 10, .45) 0%, rgba(5, 7, 10, .68) 55%, rgba(5, 7, 10, .9) 100%);
-}
-body.tab-submit.has-videos .bg-grid { opacity: .55; }
-@media (max-width: 1200px) { .bg-grid { --cols: 6; --rows: 3; } }
-@media (max-width: 760px) { .bg-grid { --cols: 3; --rows: 3; } }
-
 /* ---------- Żywe, przesuwające się tło ---------- */
 .aura { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--bg); transition: opacity .6s ease; }
-body.tab-submit.has-videos .aura { opacity: .45; mix-blend-mode: screen; }
 .aura::before, .aura::after, .aura i {
   content: ""; position: absolute; border-radius: 50%; filter: blur(90px); opacity: .55; will-change: transform;
 }
