@@ -583,7 +583,7 @@ function renderBgGrid() {
       src: clip.mediaUrl,
       muted: true,
       loop: !reduceMotion,
-      autoplay: !reduceMotion,
+      autoplay: true,
       playsInline: true,
       preload: "auto",
     });

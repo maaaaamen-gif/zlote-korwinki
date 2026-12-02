@@ -45,7 +45,7 @@ h1, h2, h3 {
 /* ---------- Siatka losowych klipów w tle (tylko strona główna) ---------- */
 .bg-grid {
   --cols: 9; --rows: 3;
-  position: fixed; inset: 0; z-index: -3; overflow: hidden;
+  position: fixed; inset: 0; z-index: 0; overflow: hidden;
   display: grid; grid-template-columns: repeat(var(--cols), 1fr); grid-template-rows: repeat(var(--rows), 1fr); gap: 3px;
   opacity: 0; filter: saturate(1.2) brightness(.55) contrast(1.05);
   transition: opacity 1s var(--ease-out);
