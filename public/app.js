@@ -233,11 +233,14 @@ function createThumb(clip) {
     thumb.textContent = "Link zewnętrzny";
   }
   if (!thumb.classList.contains("plain")) {
+    const glare = document.createElement("span");
+    glare.className = "glare";
+    glare.setAttribute("aria-hidden", "true");
     const play = document.createElement("span");
     play.className = "play";
     play.setAttribute("aria-hidden", "true");
     play.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z" fill="currentColor"/></svg>';
-    thumb.append(play);
+    thumb.append(glare, play);
   }
   thumb.addEventListener("click", () => openLightbox(clip));
   return thumb;
@@ -337,7 +340,10 @@ async function loadClips(reset = false) {
     const ranked = Boolean(state.filter) && state.settings?.votingCategories?.includes(state.filter);
     result.clips.forEach((clip, index) => {
       const rank = ranked && state.page === 0 && index < 3 && clip.votes > 0 ? index + 1 : 0;
-      grid.append(createClipCard(clip, rank));
+      const card = createClipCard(clip, rank);
+      grid.append(card);
+      revealObserver.observe(card);
+      tiltObserver(card.querySelector(".clip-thumb"));
     });
     state.hasMore = result.hasMore;
     state.page += 1;
@@ -493,6 +499,58 @@ $("#btn-disable-all-voting").addEventListener("click", () => saveSetting("voting
 $("#btn-admin-previous").addEventListener("click", () => { if (state.adminPage > 0) { state.adminPage -= 1; loadAdminClips(); } });
 $("#btn-admin-next").addEventListener("click", () => { if (state.adminMore) { state.adminPage += 1; loadAdminClips(); } });
 
+/* ---------- Żywe detale: iskry, paralaksa, przechył 3D ---------- */
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+const revealObserver = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (entry.isIntersecting) {
+      entry.target.classList.add("in");
+      revealObserver.unobserve(entry.target);
+    }
+  }
+}, { threshold: .15, rootMargin: "60px" });
+
+function tiltObserver(thumb) {
+  if (!thumb || !finePointer || reduceMotion) return;
+  thumb.addEventListener("pointermove", (event) => {
+    const rect = thumb.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    thumb.style.transform = `perspective(700px) rotateX(${(0.5 - y) * 14}deg) rotateY(${(x - 0.5) * 16}deg)`;
+    thumb.style.setProperty("--mx", `${x * 100}%`);
+    thumb.style.setProperty("--my", `${y * 100}%`);
+  });
+  thumb.addEventListener("pointerleave", () => { thumb.style.transform = ""; });
+}
+
+function spawnSparks() {
+  const host = $("#sparks");
+  if (!host || reduceMotion) return;
+  for (let i = 0; i < 16; i += 1) {
+    const spark = document.createElement("span");
+    spark.className = "spark";
+    spark.style.setProperty("--x", `${Math.random() * 100}%`);
+    spark.style.setProperty("--s", `${2 + Math.random() * 4}px`);
+    spark.style.setProperty("--dur", `${7 + Math.random() * 8}s`);
+    spark.style.setProperty("--del", `${Math.random() * 10}s`);
+    host.append(spark);
+  }
+}
+
+function initParallax() {
+  if (!finePointer || reduceMotion) return;
+  const cup = $("#cup-wrap");
+  const panel = document.querySelector("#section-submit .panel");
+  window.addEventListener("pointermove", (event) => {
+    const x = event.clientX / window.innerWidth - 0.5;
+    const y = event.clientY / window.innerHeight - 0.5;
+    if (cup) cup.style.transform = `rotateY(${x * 22}deg) rotateX(${-y * 18}deg)`;
+    if (panel && state.tab === "submit") panel.style.transform = `rotateY(${x * 3}deg) rotateX(${-y * 3}deg)`;
+  });
+}
+
 /* ---------- Start ---------- */
 (async function init() {
   try { state.categories = (await api("/api/categories")).categories; } catch { toast("Nie udało się pobrać kategorii. Odśwież stronę.", "err"); }
@@ -500,6 +558,8 @@ $("#btn-admin-next").addEventListener("click", () => { if (state.adminMore) { st
     $("#gallery_category").append(new Option(category, category));
   }
   renderChips();
+  spawnSparks();
+  initParallax();
   showTab(TABS[location.hash.slice(1)] ?? "submit", false);
   setTimeout(() => document.documentElement.removeAttribute("data-enter"), 1400);
 })();

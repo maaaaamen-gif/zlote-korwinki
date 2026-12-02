@@ -56,6 +56,8 @@ app.use(helmet({
       "img-src": ["'self'", "data:", "blob:", "https://i.ytimg.com"],
       "media-src": ["'self'", "blob:"],
       "frame-src": ["https://www.youtube-nocookie.com"],
+      "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      "font-src": ["'self'", "https://fonts.gstatic.com"],
     },
   },
 }));
