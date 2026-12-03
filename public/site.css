@@ -264,7 +264,7 @@ fieldset:disabled .field, fieldset:disabled .source-switch { opacity: .5; }
   position: absolute; z-index: 1; top: 10px; left: 10px; padding: 4px 13px; border-radius: 99px; font: 800 .9rem var(--display);
   background: linear-gradient(135deg, var(--gold-hi), var(--gold)); color: var(--on-gold); box-shadow: 0 4px 14px rgba(243, 192, 90, .5);
 }
-.clip-content h3 { font-size: 1.12rem; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.clip-content h3 { display: none; }
 .clip-category { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
 .clip-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; }
 .votes { font: 800 1.4rem var(--display); background: linear-gradient(135deg, var(--gold-hi), var(--gold)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
