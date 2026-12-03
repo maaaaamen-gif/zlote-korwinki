@@ -1,7 +1,7 @@
 const $ = (s) => document.querySelector(s);
 const PAGE_SIZE = 20;
 const TABS = { zglos: "submit", galeria: "gallery", admin: "admin" };
-const state = { categories: [], settings: null, filter: "", page: 0, hasMore: true, busy: false, adminPage: 0, adminMore: false, saving: false, tab: "submit" };
+const state = { categories: [], settings: null, filter: "", page: 0, hasMore: true, busy: false, adminPage: 0, adminMore: false, saving: false, deletingAll: false, tab: "submit" };
 
 function toast(message, type = "") {
   const el = document.createElement("div");
@@ -391,6 +391,7 @@ function updateAdminControls() {
     : `Włączone w ${enabled.length} z ${state.categories.length} kategorii.`;
   $("#btn-toggle-uploads").textContent = uploads ? "Wyłącz przesyłanie" : "Włącz przesyłanie";
   $("#btn-toggle-uploads").disabled = state.saving;
+  $("#btn-delete-all-clips").disabled = state.saving || state.deletingAll || uploads;
   $("#btn-enable-all-voting").disabled = state.saving || uploads;
   $("#btn-disable-all-voting").disabled = state.saving || uploads || enabled.length === 0;
   $("#admin-voting-categories").replaceChildren(...state.categories.map((category) => {
@@ -457,6 +458,25 @@ async function manageClip(url, successMessage) {
   }
 }
 
+async function deleteAllClips() {
+  if (!window.confirm("Usunąć wszystkie klipy, wszystkie głosy i wszystkie pliki z galerii? Tej operacji nie można cofnąć.")) return;
+  if (window.prompt('Aby potwierdzić, wpisz "USUŃ WSZYSTKIE KLIPY".') !== "USUŃ WSZYSTKIE KLIPY") return;
+
+  state.deletingAll = true;
+  updateAdminControls();
+  try {
+    const result = await api("/api/admin/clips", { method: "DELETE" });
+    state.adminPage = 0;
+    toast(`Usunięto ${result.deletedClips} klipów i ${result.deletedMedia} plików.`, "ok");
+  } catch (error) {
+    toast(error.message, "err");
+  } finally {
+    state.deletingAll = false;
+    updateAdminControls();
+    await loadAdminClips(true);
+  }
+}
+
 async function loadAdminClips(reset = false) {
   if (reset) state.adminPage = 0;
   try {
@@ -497,6 +517,7 @@ $("#btn-admin-logout").addEventListener("click", async () => {
 $("#btn-toggle-uploads").addEventListener("click", () => saveSetting("uploadsEnabled", !state.settings?.uploadsEnabled));
 $("#btn-enable-all-voting").addEventListener("click", () => saveSetting("votingAll", true));
 $("#btn-disable-all-voting").addEventListener("click", () => saveSetting("votingAll", false));
+$("#btn-delete-all-clips").addEventListener("click", deleteAllClips);
 $("#btn-admin-previous").addEventListener("click", () => { if (state.adminPage > 0) { state.adminPage -= 1; loadAdminClips(); } });
 $("#btn-admin-next").addEventListener("click", () => { if (state.adminMore) { state.adminPage += 1; loadAdminClips(); } });
 

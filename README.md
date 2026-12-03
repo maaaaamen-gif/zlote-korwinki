@@ -14,6 +14,8 @@ Node.js/Express app hosted on Render. MongoDB Atlas stores submissions and votes
 
 The administrator signs in from the **Administracja** tab. The signed admin session is stored in a secure, HTTP-only cookie and expires after 12 hours. The admin can manage clip submissions, clear a clip's votes, and toggle submissions and voting per category (or enable/disable all categories at once). Voting starts disabled and can only be enabled after submissions are turned off; enabling submissions automatically turns voting off in every category. These settings and uploaded clips are stored in MongoDB.
 
+To clear the entire gallery, first disable submissions in the admin panel, then use **Usuń wszystkie klipy** and confirm the warning. This permanently deletes every clip, all votes, and all stored media files. Enable submissions again before running the Discord importer.
+
 The Atlas cluster must be running, and Atlas Network Access must allow the Render service to connect. For a hobby project, an Atlas IP access-list entry of `0.0.0.0/0` can be used if Render's outbound addresses cannot be restricted; use a dedicated database user with a strong password and access limited to this application's database.
 
 Render Free web services spin down after inactivity and have an ephemeral local filesystem. The app stores uploaded media in MongoDB GridFS rather than relying on local disk.

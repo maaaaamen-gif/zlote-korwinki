@@ -370,6 +370,46 @@ app.get("/api/admin/clips", requireAdmin, async (request, response, next) => {
   }
 });
 
+app.delete("/api/admin/clips", requireSameOrigin, requireAdmin, async (_request, response, next) => {
+  try {
+    if ((await getSiteSettings()).uploadsEnabled) {
+      return response.status(409).json({
+        error: "Najpierw wyłącz przesyłanie klipów w panelu administratora.",
+      });
+    }
+
+    const mediaFiles = await bucket.find({}).toArray();
+    const deletedClips = await mongoClient.withSession((session) => session.withTransaction(async () => {
+      const clipsResult = await clips.deleteMany({}, { session });
+      await votes.deleteMany({}, { session });
+      return clipsResult.deletedCount;
+    }));
+
+    let deletedMedia = 0;
+    const cleanupErrors = [];
+    for (const file of mediaFiles) {
+      try {
+        await bucket.delete(file._id);
+        deletedMedia += 1;
+      } catch (error) {
+        cleanupErrors.push(error);
+        console.error(`Failed to delete media file ${file._id} during bulk clip deletion.`, error);
+      }
+    }
+
+    if (cleanupErrors.length > 0) {
+      return response.status(500).json({
+        error: `Usunięto klipy, ale nie udało się usunąć ${cleanupErrors.length} plików multimedialnych.`,
+        deletedClips,
+        deletedMedia,
+      });
+    }
+    return response.json({ deletedClips, deletedMedia });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.delete("/api/admin/clips/:id/votes", requireSameOrigin, requireAdmin, async (request, response, next) => {
   if (!ObjectId.isValid(request.params.id)) {
     return response.status(404).json({ error: "Nie znaleziono klipu." });
