@@ -1,0 +1,246 @@
+import "dotenv/config";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client, Events, GatewayIntentBits } from "discord.js";
+import { CATEGORIES } from "../src/clip-validation.js";
+import {
+  captionFromMessage,
+  createImportKey,
+  getMedalUrls,
+  supportedVideoType,
+} from "../src/discord-import.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const channelCategories = JSON.parse(
+  await readFile(path.join(__dirname, "discord-channels.json"), "utf8"),
+);
+const botToken = process.env.DISCORD_BOT_TOKEN;
+const importToken = process.env.DISCORD_IMPORT_TOKEN;
+const apiBaseUrl = process.env.IMPORT_API_URL;
+const maxUploadBytes = 100 * 1024 * 1024;
+const allowedDiscordHosts = new Set(["cdn.discordapp.com", "cdn.discordapp.net", "media.discordapp.net"]);
+const medalHost = (hostname) => hostname === "medal.tv" || hostname.endsWith(".medal.tv");
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+});
+const counts = { imported: 0, duplicates: 0, skipped: 0, failed: 0 };
+let messageQueue = Promise.resolve();
+
+if (!botToken || !importToken || !apiBaseUrl) {
+  throw new Error("DISCORD_BOT_TOKEN, DISCORD_IMPORT_TOKEN, and IMPORT_API_URL are required.");
+}
+
+for (const [channelId, category] of Object.entries(channelCategories)) {
+  if (!/^\d{17,20}$/.test(channelId) || !CATEGORIES.includes(category)) {
+    throw new Error(`Invalid Discord channel mapping: ${channelId} -> ${category}`);
+  }
+}
+
+const importUrl = new URL("/api/import/clips", apiBaseUrl);
+if (!["http:", "https:"].includes(importUrl.protocol)) {
+  throw new Error("IMPORT_API_URL must use HTTP or HTTPS.");
+}
+
+function isAllowedHost(hostname, kind) {
+  if (kind === "discord") return allowedDiscordHosts.has(hostname);
+  return medalHost(hostname);
+}
+
+async function downloadVideo(urlString, kind, expectedType = null, filename = "") {
+  let url = new URL(urlString);
+  if (url.protocol !== "https:" || !isAllowedHost(url.hostname, kind)) {
+    throw new Error("Video URL is not from an allowed HTTPS host.");
+  }
+
+  for (let redirects = 0; redirects <= 3; redirects += 1) {
+    const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(60_000) });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location || redirects === 3) throw new Error("Too many or invalid media redirects.");
+      url = new URL(location, url);
+      if (url.protocol !== "https:" || !isAllowedHost(url.hostname, kind)) {
+        throw new Error("Media redirect points to an untrusted host.");
+      }
+      continue;
+    }
+    if (!response.ok || !response.body) {
+      throw new Error(`Media download failed with HTTP ${response.status}.`);
+    }
+
+    const contentLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxUploadBytes) {
+      throw new Error("Media file exceeds the 100 MB site limit.");
+    }
+    const responseType = response.headers.get("content-type")?.split(";")[0].trim();
+    const type = expectedType || supportedVideoType(responseType, filename || url.pathname);
+    if (!type) throw new Error("Media is not an accepted video format.");
+    if (responseType && responseType !== "application/octet-stream"
+        && supportedVideoType(responseType, filename || url.pathname) !== type) {
+      throw new Error("Media content type does not match the video file.");
+    }
+
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of response.body) {
+      bytes += chunk.byteLength;
+      if (bytes > maxUploadBytes) throw new Error("Media file exceeds the 100 MB site limit.");
+      chunks.push(Buffer.from(chunk));
+    }
+    return { buffer: Buffer.concat(chunks), contentType: type };
+  }
+  throw new Error("Media download could not be completed.");
+}
+
+async function submitClip({ category, caption, importKey, file, videoUrl }) {
+  const form = new FormData();
+  form.set("caption", caption);
+  form.set("gallery_category", category);
+  form.set("import_key", importKey);
+  if (file) {
+    form.set("media", new Blob([file.buffer], { type: file.contentType }), file.filename);
+  } else {
+    form.set("video_url", videoUrl);
+  }
+
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const response = await fetch(importUrl, {
+      method: "POST",
+      headers: { "x-import-token": importToken },
+      body: form,
+      signal: AbortSignal.timeout(120_000),
+    });
+    if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+      const retryAfter = Number(response.headers.get("retry-after"));
+      const delay = Number.isFinite(retryAfter) && retryAfter > 0
+        ? retryAfter * 1000
+        : 1000 * (2 ** attempt);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      continue;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `Site import failed with HTTP ${response.status}.`);
+    return result;
+  }
+  throw new Error("Site import failed after retrying.");
+}
+
+async function saveClip(data) {
+  const result = await submitClip(data);
+  if (result.duplicate) counts.duplicates += 1;
+  else counts.imported += 1;
+}
+
+function attachmentName(attachment) {
+  return attachment.name || `discord-${attachment.id}.mp4`;
+}
+
+async function processMessage(message, category) {
+  for (const attachment of message.attachments.values()) {
+    const filename = attachmentName(attachment);
+    const contentType = supportedVideoType(attachment.contentType, filename);
+    if (!contentType) {
+      counts.skipped += 1;
+      continue;
+    }
+
+    try {
+      const file = await downloadVideo(attachment.url, "discord", contentType, filename);
+      await saveClip({
+        category,
+        caption: captionFromMessage(message, path.parse(filename).name || "Klip z Discorda"),
+        importKey: createImportKey(`discord:${message.channelId}:attachment:${attachment.id}`),
+        file: { ...file, filename },
+      });
+    } catch (error) {
+      counts.failed += 1;
+      console.error(`Nie udało się zaimportować załącznika ${attachment.id}: ${error.message}`);
+    }
+  }
+
+  for (const videoUrl of getMedalUrls(message)) {
+    const normalizedUrl = new URL(videoUrl);
+    normalizedUrl.hash = "";
+    const stableUrl = normalizedUrl.toString();
+    const fileExtension = path.extname(normalizedUrl.pathname).toLowerCase();
+    const directType = supportedVideoType(null, `video${fileExtension}`);
+    let file = null;
+    if (directType) {
+      try {
+        file = await downloadVideo(stableUrl, "medal", directType);
+      } catch (error) {
+        console.warn(`Medal nie udostępnił pliku do pobrania; zapisuję link: ${error.message}`);
+      }
+    }
+
+    try {
+      await saveClip({
+        category,
+        caption: captionFromMessage(message, "Klip z Medal"),
+        importKey: createImportKey(`discord:${message.channelId}:medal:${stableUrl}`),
+        ...(file
+          ? { file: { ...file, filename: `medal-${message.id}${fileExtension}` } }
+          : { videoUrl: stableUrl }),
+      });
+    } catch (error) {
+      counts.failed += 1;
+      console.error(`Nie udało się zaimportować linku Medal ${stableUrl}: ${error.message}`);
+    }
+  }
+}
+
+async function backfillChannel(channelId, category) {
+  const channel = await client.channels.fetch(channelId);
+  if (!channel || !("messages" in channel)) {
+    console.error(`Kanał ${channelId} jest niedostępny albo nie obsługuje historii wiadomości.`);
+    return;
+  }
+
+  let before;
+  let processed = 0;
+  while (true) {
+    const page = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+    if (page.size === 0) break;
+    const messages = [...page.values()].sort((a, b) => {
+      const left = BigInt(a.id);
+      const right = BigInt(b.id);
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+    for (const message of messages) {
+      await processMessage(message, category);
+      processed += 1;
+    }
+    before = messages[0].id;
+    if (page.size < 100) break;
+  }
+  console.log(`Historia kanału ${channelId} (${category}): sprawdzono ${processed} wiadomości.`);
+}
+
+client.on(Events.MessageCreate, (message) => {
+  const category = channelCategories[message.channelId];
+  if (!category) return;
+  messageQueue = messageQueue
+    .then(() => processMessage(message, category))
+    .catch((error) => {
+      counts.failed += 1;
+      console.error(`Nie udało się przetworzyć nowej wiadomości ${message.id}: ${error.message}`);
+    });
+});
+
+client.once(Events.ClientReady, async () => {
+  console.log(`Importer zalogowany jako ${client.user.tag}. Rozpoczynam skanowanie historii.`);
+  for (const [channelId, category] of Object.entries(channelCategories)) {
+    try {
+      await backfillChannel(channelId, category);
+    } catch (error) {
+      counts.failed += 1;
+      console.error(`Nie udało się odczytać historii kanału ${channelId}: ${error.message}`);
+    }
+  }
+  console.log("Skanowanie historii zakończone. Bot pozostaje online i importuje nowe klipy.");
+  setInterval(() => {
+    console.log(`Import: ${counts.imported} nowych, ${counts.duplicates} duplikatów, ${counts.skipped} pominiętych, ${counts.failed} błędów.`);
+  }, 60_000).unref();
+});
+
+await client.login(botToken);

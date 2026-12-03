@@ -17,6 +17,8 @@ services:
         sync: false
       - key: ADMIN_SESSION_SECRET
         sync: false
+      - key: DISCORD_IMPORT_TOKEN
+        sync: false
       - key: NODE_ENV
         value: production
       - key: TRUST_PROXY

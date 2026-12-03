@@ -8,9 +8,11 @@
   },
   "scripts": {
     "start": "node server.js",
+    "import:discord": "node scripts/import-discord.js",
     "test": "node --test"
   },
   "dependencies": {
+    "discord.js": "^14.28.1",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.0",

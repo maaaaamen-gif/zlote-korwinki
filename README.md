@@ -18,6 +18,20 @@ The Atlas cluster must be running, and Atlas Network Access must allow the Rende
 
 Render Free web services spin down after inactivity and have an ephemeral local filesystem. The app stores uploaded media in MongoDB GridFS rather than relying on local disk.
 
+## Import clips from Discord
+
+The importer scans message history in the channels listed in [`scripts/discord-channels.json`](./scripts/discord-channels.json), downloads supported Discord video attachments, and imports Medal links into their mapped categories. It also watches for new messages while the importer process is running. Re-running it is safe: imported Discord attachments and Medal links are deduplicated.
+
+The Discord bot needs the **Message Content Intent** enabled and **View Channel** plus **Read Message History** permission for the mapped channels. Do not grant Administrator. The site only accepts MP4, WebM, and MOV files up to 100 MB. Other attachments are skipped. Public direct Medal video files are downloaded only from Medal domains; regular Medal pages are saved as external links. Site uploads must be enabled for imports to be accepted.
+
+Set these environment variables for the site and the importer:
+
+- `DISCORD_IMPORT_TOKEN`: a separate long random secret; use the same value on the site and importer.
+- `DISCORD_BOT_TOKEN`: the bot token; set this only on the importer.
+- `IMPORT_API_URL`: the site origin, such as `https://your-service.onrender.com`; set this only on the importer.
+
+Generate the import secret with `openssl rand -hex 32`. Add `DISCORD_IMPORT_TOKEN` to the Render web service environment and set the same value, plus `DISCORD_BOT_TOKEN` and `IMPORT_API_URL`, on a separate always-on Node.js 20+ worker. Start that worker with `npm ci` and `npm run import:discord`. For local testing, put the values in `.env`, keep the site running with `npm start`, and run the importer in another terminal. Never commit or share either token. Every importer restart scans history again, but existing imports are not duplicated.
+
 ## Local development
 
 Copy `.env.example` to `.env`, fill in `MONGODB_URI`, `MONGODB_DB`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and a random `ADMIN_SESSION_SECRET` of at least 32 characters, then run:

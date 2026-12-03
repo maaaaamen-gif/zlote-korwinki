@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { unlink } from "node:fs/promises";
 import os from "node:os";
@@ -67,6 +67,13 @@ app.use(express.static(path.join(__dirname, "public"), { index: false, maxAge: "
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: (request) => request.path === "/import/clips",
+});
+const importLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
   standardHeaders: "draft-8",
   legacyHeaders: false,
 });
@@ -152,6 +159,20 @@ function requireAdmin(request, response, next) {
     process.env.ADMIN_SESSION_SECRET,
   );
   if (!valid) return response.status(401).json({ error: "Zaloguj się jako administrator." });
+  return next();
+}
+
+async function requireImportToken(request, response, next) {
+  const expected = process.env.DISCORD_IMPORT_TOKEN;
+  const provided = request.get("x-import-token") || "";
+  if (!expected) {
+    return response.status(503).json({ error: "Import z Discorda nie jest skonfigurowany." });
+  }
+  const expectedBuffer = Buffer.from(expected);
+  const providedBuffer = Buffer.from(provided);
+  if (expectedBuffer.length !== providedBuffer.length || !timingSafeEqual(expectedBuffer, providedBuffer)) {
+    return response.status(401).json({ error: "Nieprawidłowy token importu." });
+  }
   return next();
 }
 
@@ -501,6 +522,70 @@ app.post("/api/clips", submissionLimiter, requireUploadsEnabled, upload.single("
   }
 });
 
+app.post("/api/import/clips", requireImportToken, importLimiter, requireUploadsEnabled, upload.single("media"), async (request, response, next) => {
+  let mediaId;
+  let mediaStored = false;
+  const importKey = request.body?.import_key;
+  try {
+    if (typeof importKey !== "string" || !/^[a-f0-9]{64}$/i.test(importKey)) {
+      throw new ValidationError("Nieprawidłowy identyfikator importu.");
+    }
+    const input = validateClipInput(request.body, Boolean(request.file));
+    const existing = await clips.findOne({ importKey }, { projection: { _id: 1 } });
+    if (existing) {
+      return response.json({ id: existing._id.toString(), duplicate: true });
+    }
+
+    if (request.file) {
+      const uploadStream = bucket.openUploadStream(`clip-${randomUUID()}`, {
+        contentType: request.file.mimetype,
+      });
+      mediaId = uploadStream.id;
+      mediaStored = true;
+      await pipeline(createReadStream(request.file.path), uploadStream);
+    }
+
+    const result = await clips.insertOne({
+      ...input,
+      mediaId: mediaId ?? null,
+      mediaType: request.file?.mimetype ?? null,
+      importKey,
+      createdAt: new Date(),
+    });
+    mediaStored = false;
+    return response.status(201).json({ id: result.insertedId.toString(), duplicate: false });
+  } catch (error) {
+    if (error.code === 11000 && typeof importKey === "string") {
+      const existing = await clips.findOne({ importKey }, { projection: { _id: 1 } });
+      if (existing) {
+        if (mediaId && mediaStored) {
+          try {
+            await bucket.delete(mediaId);
+            mediaStored = false;
+          } catch (cleanupError) {
+            console.error("Failed to remove duplicate imported media.", cleanupError);
+          }
+        }
+        return response.json({ id: existing._id.toString(), duplicate: true });
+      }
+    }
+    if (mediaId && mediaStored) {
+      try {
+        await bucket.delete(mediaId);
+      } catch (cleanupError) {
+        console.error("Failed to clean up imported media after submission failed.", cleanupError);
+      }
+    }
+    return next(error);
+  } finally {
+    try {
+      await removeTempFile(request.file?.path);
+    } catch (cleanupError) {
+      console.error("Failed to remove temporary imported file.", cleanupError);
+    }
+  }
+});
+
 app.get("/api/media/:id", async (request, response, next) => {
   if (!ObjectId.isValid(request.params.id)) {
     return response.status(404).json({ error: "Nie znaleziono pliku." });
@@ -589,6 +674,10 @@ async function start() {
     bucket = new GridFSBucket(database, { bucketName: "clip_media" });
     await Promise.all([
       clips.createIndex({ category: 1, createdAt: -1 }),
+      clips.createIndex(
+        { importKey: 1 },
+        { unique: true, partialFilterExpression: { importKey: { $type: "string" } } },
+      ),
       votes.createIndex({ clipId: 1, voterId: 1 }, { unique: true }),
       votes.createIndex({ clipId: 1 }),
       settings.updateOne(
