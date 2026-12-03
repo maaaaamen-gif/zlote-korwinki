@@ -22,7 +22,7 @@ Render Free web services spin down after inactivity and have an ephemeral local 
 
 The importer scans message history in the channels listed in [`scripts/discord-channels.json`](./scripts/discord-channels.json), downloads supported Discord video attachments, and imports Medal links into their mapped categories. It also watches for new messages while the importer process is running. Re-running it is safe: imported Discord attachments and Medal links are deduplicated.
 
-The Discord bot needs the **Message Content Intent** enabled and **View Channel** plus **Read Message History** permission for the mapped channels. Do not grant Administrator. The site only accepts MP4, WebM, and MOV files up to 100 MB. Other attachments are skipped. Public direct Medal video files are downloaded only from Medal domains; regular Medal pages are saved as external links. Site uploads must be enabled for imports to be accepted.
+The Discord bot needs the **Message Content Intent** enabled and **View Channel** plus **Read Message History** permission for the mapped channels. Do not grant Administrator. The site only accepts MP4, WebM, and MOV files up to 100 MB. Other attachments are skipped. For public Medal pages, the importer tries the page's Open Graph video URL and downloads it only when Medal exposes an accessible video file on a Medal domain; otherwise it saves the original link. This uses public page metadata, not a documented Medal download API, so Medal may change it. Site uploads must be enabled for imports to be accepted.
 
 Set these environment variables for the site and the importer:
 

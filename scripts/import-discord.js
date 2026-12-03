@@ -5,8 +5,10 @@ import { fileURLToPath } from "node:url";
 import { Client, Events, GatewayIntentBits } from "discord.js";
 import { CATEGORIES } from "../src/clip-validation.js";
 import {
+  canonicalMedalUrl,
   captionFromMessage,
   createImportKey,
+  extractMedalVideoUrl,
   getMedalUrls,
   supportedVideoType,
 } from "../src/discord-import.js";
@@ -92,6 +94,51 @@ async function downloadVideo(urlString, kind, expectedType = null, filename = ""
   throw new Error("Media download could not be completed.");
 }
 
+async function getMedalPageVideoUrl(pageUrl) {
+  let url = new URL(pageUrl);
+  if (url.protocol !== "https:" || !isAllowedHost(url.hostname, "medal")) {
+    throw new Error("Medal page URL is not from an allowed HTTPS host.");
+  }
+
+  for (let redirects = 0; redirects <= 3; redirects += 1) {
+    const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location || redirects === 3) throw new Error("Too many or invalid Medal page redirects.");
+      url = new URL(location, url);
+      if (url.protocol !== "https:" || !isAllowedHost(url.hostname, "medal")) {
+        throw new Error("Medal page redirected to an untrusted host.");
+      }
+      continue;
+    }
+    if (!response.ok || !response.body) {
+      throw new Error(`Medal page request failed with HTTP ${response.status}.`);
+    }
+
+    const contentLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > 2 * 1024 * 1024) {
+      throw new Error("Medal page metadata is unexpectedly large.");
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let bytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 2 * 1024 * 1024) {
+        await reader.cancel();
+        throw new Error("Medal page metadata is unexpectedly large.");
+      }
+      chunks.push(Buffer.from(value));
+    }
+    const videoUrl = extractMedalVideoUrl(Buffer.concat(chunks).toString("utf8"));
+    if (!videoUrl) throw new Error("Medal page does not expose a public video URL.");
+    return videoUrl;
+  }
+  throw new Error("Medal page could not be fetched.");
+}
+
 async function submitClip({ category, caption, importKey, file, videoUrl }) {
   const form = new FormData();
   form.set("caption", caption);
@@ -159,17 +206,26 @@ async function processMessage(message, category) {
   }
 
   for (const videoUrl of getMedalUrls(message)) {
-    const normalizedUrl = new URL(videoUrl);
-    normalizedUrl.hash = "";
-    const stableUrl = normalizedUrl.toString();
+    const sourceUrl = new URL(videoUrl);
+    sourceUrl.hash = "";
+    const stableUrl = canonicalMedalUrl(sourceUrl.toString());
+    const normalizedUrl = new URL(sourceUrl);
     const fileExtension = path.extname(normalizedUrl.pathname).toLowerCase();
     const directType = supportedVideoType(null, `video${fileExtension}`);
     let file = null;
     if (directType) {
       try {
-        file = await downloadVideo(stableUrl, "medal", directType);
+        file = await downloadVideo(sourceUrl.toString(), "medal", directType);
       } catch (error) {
-        console.warn(`Medal nie udostępnił pliku do pobrania; zapisuję link: ${error.message}`);
+        console.warn(`Bezpośredni plik Medal jest niedostępny; sprawdzam stronę klipu: ${error.message}`);
+      }
+    }
+    if (!file) {
+      try {
+        const mediaUrl = await getMedalPageVideoUrl(sourceUrl.toString());
+        file = await downloadVideo(mediaUrl, "medal");
+      } catch (error) {
+        console.warn(`Nie udało się pobrać wideo Medal; zapisuję link: ${error.message}`);
       }
     }
 
@@ -179,8 +235,15 @@ async function processMessage(message, category) {
         caption: captionFromMessage(message, "Klip z Medal"),
         importKey: createImportKey(`discord:${message.channelId}:medal:${stableUrl}`),
         ...(file
-          ? { file: { ...file, filename: `medal-${message.id}${fileExtension}` } }
-          : { videoUrl: stableUrl }),
+          ? {
+            file: {
+              ...file,
+              filename: `medal-${message.id}${file.contentType === "video/webm"
+                ? ".webm"
+                : file.contentType === "video/quicktime" ? ".mov" : ".mp4"}`,
+            },
+          }
+          : { videoUrl: sourceUrl.toString() }),
       });
     } catch (error) {
       counts.failed += 1;

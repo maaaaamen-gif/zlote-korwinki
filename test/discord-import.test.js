@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CATEGORIES } from "../src/clip-validation.js";
 import {
+  canonicalMedalUrl,
   captionFromMessage,
   createImportKey,
+  extractMedalVideoUrl,
   getMedalUrls,
   supportedVideoType,
 } from "../src/discord-import.js";
@@ -28,6 +30,23 @@ test("extracts unique HTTPS Medal links from message text and embeds", () => {
     embeds: [{ url: "https://medal.tv/games/roblox/clips/abc" }, { url: "https://example.com/clip" }],
   });
   assert.deepEqual(links, ["https://medal.tv/games/roblox/clips/abc"]);
+});
+
+test("extracts a public Medal video URL from Open Graph metadata", () => {
+  const html = '<meta property="og:video:secure_url" content="https://medal.tv/api/content/abc/socialVideoUrl?v=15.5&amp;i=123"><meta property="og:video:type" content="video/mp4">';
+  assert.equal(
+    extractMedalVideoUrl(html),
+    "https://medal.tv/api/content/abc/socialVideoUrl?v=15.5&i=123",
+  );
+  assert.equal(extractMedalVideoUrl('<meta property="og:video" content="https://example.com/clip.mp4">'), null);
+});
+
+test("canonical Medal clip URLs ignore invite query strings for deduplication", () => {
+  assert.equal(
+    canonicalMedalUrl("https://medal.tv/games/roblox/clips/abc?invite=one"),
+    canonicalMedalUrl("https://medal.tv/games/roblox/clips/abc?invite=two"),
+  );
+  assert.equal(canonicalMedalUrl("https://medal.tv/games/roblox/clips/abc?invite=one"), "https://medal.tv/games/roblox/clips/abc");
 });
 
 test("uses message text for captions and a fallback when it only contains a link", () => {

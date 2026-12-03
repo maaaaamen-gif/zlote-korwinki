@@ -37,6 +37,41 @@ export function getMedalUrls(message) {
   return [...urls];
 }
 
+export function canonicalMedalUrl(value) {
+  const url = new URL(value);
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+export function extractMedalVideoUrl(html) {
+  const metadata = new Map();
+  for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const attributes = new Map();
+    for (const attribute of tag[0].matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+      const value = attribute[2] ?? attribute[3] ?? attribute[4] ?? "";
+      attributes.set(attribute[1].toLowerCase(), value.replace(/&amp;/gi, "&"));
+    }
+    const key = attributes.get("property")?.toLowerCase() ?? attributes.get("name")?.toLowerCase();
+    const value = attributes.get("content");
+    if (key && value) metadata.set(key, value);
+  }
+
+  for (const key of ["og:video:secure_url", "og:video", "twitter:player:stream"]) {
+    const candidate = metadata.get(key);
+    if (!candidate) continue;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol === "https:" && (url.hostname === "medal.tv" || url.hostname.endsWith(".medal.tv"))) {
+        return url.toString();
+      }
+    } catch {
+      // Ignore malformed metadata URLs.
+    }
+  }
+  return null;
+}
+
 export function captionFromMessage(message, fallback) {
   const caption = message.content
     .replace(/https?:\/\/[^\s<>]+/g, "")
