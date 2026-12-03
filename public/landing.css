@@ -123,7 +123,7 @@ body {
 .landing-mark svg { display: block; width: 100%; }
 
 .landing h1 {
-  margin: 0 0 28px;
+  margin: 0 0 22px;
   font: 800 clamp(2.2rem, 8vw, 4.8rem)/1 var(--display);
   letter-spacing: -.04em;
   background: linear-gradient(100deg, var(--ink), var(--gold-hi) 38%, var(--magenta) 58%, var(--ink));
@@ -133,6 +133,12 @@ body {
   -webkit-text-fill-color: transparent;
   animation: landing-shine 7s linear infinite;
 }
+
+.countdown-label { margin: 0 0 14px; color: var(--muted); }
+.countdown { display: flex; justify-content: center; gap: clamp(10px, 4vw, 22px); margin-bottom: 24px; }
+.countdown div { display: grid; gap: 3px; min-width: 54px; }
+.countdown div span:first-child { color: var(--gold-hi); font: 800 clamp(1.5rem, 6vw, 2.2rem)/1 var(--display); font-variant-numeric: tabular-nums; }
+.countdown div span:last-child { color: var(--muted); font-size: .75rem; text-transform: uppercase; }
 
 .landing-button {
   display: inline-flex;
@@ -148,6 +154,7 @@ body {
   text-decoration: none;
   transition: transform .2s var(--ease-spring), box-shadow .25s ease;
 }
+.landing-button[hidden], .countdown[hidden] { display: none; }
 .landing-button:hover {
   transform: translateY(-2px) scale(1.015);
   box-shadow: 0 14px 34px -6px rgba(243, 192, 90, .7);

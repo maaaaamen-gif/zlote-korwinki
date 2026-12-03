@@ -1,3 +1,31 @@
+const launchTime = Date.parse("2026-12-10T17:00:00Z");
+const countdown = document.querySelector("#countdown");
+const countdownLabel = document.querySelector("#countdown-label");
+const enterButton = document.querySelector("#landing-button");
+
+function updateCountdown() {
+  const remaining = launchTime - Date.now();
+  if (remaining <= 0) {
+    countdown.hidden = true;
+    countdownLabel.textContent = "Strona konkursu jest już otwarta.";
+    enterButton.hidden = false;
+    return false;
+  }
+
+  const seconds = Math.floor(remaining / 1000);
+  document.querySelector("#countdown-days").textContent = String(Math.floor(seconds / 86400));
+  document.querySelector("#countdown-hours").textContent = String(Math.floor((seconds % 86400) / 3600)).padStart(2, "0");
+  document.querySelector("#countdown-minutes").textContent = String(Math.floor((seconds % 3600) / 60)).padStart(2, "0");
+  document.querySelector("#countdown-seconds").textContent = String(seconds % 60).padStart(2, "0");
+  return true;
+}
+
+if (updateCountdown()) {
+  const countdownInterval = window.setInterval(() => {
+    if (!updateCountdown()) window.clearInterval(countdownInterval);
+  }, 1000);
+}
+
 async function loadLandingBackground() {
   const grid = document.querySelector("#landing-bg");
   if (!grid) return;
