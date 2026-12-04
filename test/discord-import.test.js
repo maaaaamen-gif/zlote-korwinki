@@ -7,6 +7,7 @@ import {
   captionFromMessage,
   createImportKey,
   extractMedalVideoUrl,
+  getImportSourceMessages,
   getMedalUrls,
   supportedVideoType,
 } from "../src/discord-import.js";
@@ -31,6 +32,17 @@ test("extracts unique HTTPS Medal links from message text and embeds", () => {
     embeds: [{ url: "https://medal.tv/games/roblox/clips/abc" }, { url: "https://example.com/clip" }],
   });
   assert.deepEqual(links, ["https://medal.tv/games/roblox/clips/abc"]);
+});
+
+test("includes forwarded message snapshots as import sources", () => {
+  const source = { id: "original", channelId: "source-channel", attachments: new Map() };
+  const forwarded = {
+    id: "forwarded",
+    channelId: "target-channel",
+    attachments: new Map(),
+    messageSnapshots: new Map([["original", source]]),
+  };
+  assert.deepEqual(getImportSourceMessages(forwarded), [forwarded, source]);
 });
 
 test("extracts a public Medal video URL from Open Graph metadata", () => {

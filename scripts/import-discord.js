@@ -9,6 +9,7 @@ import {
   captionFromMessage,
   createImportKey,
   extractMedalVideoUrl,
+  getImportSourceMessages,
   getMedalUrls,
   supportedVideoType,
 } from "../src/discord-import.js";
@@ -192,79 +193,81 @@ function attachmentName(attachment) {
 }
 
 async function processMessage(message, category) {
-  for (const attachment of message.attachments.values()) {
-    const filename = attachmentName(attachment);
-    const contentType = supportedVideoType(attachment.contentType, filename);
-    if (!contentType) {
-      counts.skipped += 1;
-      continue;
-    }
+  for (const sourceMessage of getImportSourceMessages(message)) {
+    for (const attachment of sourceMessage.attachments.values()) {
+      const filename = attachmentName(attachment);
+      const contentType = supportedVideoType(attachment.contentType, filename);
+      if (!contentType) {
+        counts.skipped += 1;
+        continue;
+      }
 
-    try {
-      const file = await downloadVideo(attachment.url, "discord", contentType, filename);
-      await saveClip({
-        category,
-        caption: captionFromMessage(message, path.parse(filename).name || "Klip z Discorda"),
-        importKey: createImportKey(`discord:${message.channelId}:attachment:${attachment.id}`),
-        file: { ...file, filename },
-      });
-    } catch (error) {
-      counts.failed += 1;
-      console.error(`Nie udało się zaimportować załącznika ${attachment.id}: ${error.message}`);
-    }
-  }
-
-  for (const videoUrl of getMedalUrls(message)) {
-    const sourceUrl = new URL(videoUrl);
-    sourceUrl.hash = "";
-    const stableUrl = canonicalMedalUrl(sourceUrl.toString());
-    const normalizedUrl = new URL(sourceUrl);
-    const fileExtension = path.extname(normalizedUrl.pathname).toLowerCase();
-    const directType = supportedVideoType(null, `video${fileExtension}`);
-    let file = null;
-    let notFound = false;
-    if (directType) {
       try {
-        file = await downloadVideo(sourceUrl.toString(), "medal", directType);
+        const file = await downloadVideo(attachment.url, "discord", contentType, filename);
+        await saveClip({
+          category,
+          caption: captionFromMessage(sourceMessage, path.parse(filename).name || "Klip z Discorda"),
+          importKey: createImportKey(`discord:${message.channelId}:attachment:${attachment.id}`),
+          file: { ...file, filename },
+        });
       } catch (error) {
-        if (error instanceof MediaNotFoundError) notFound = true;
-        else console.warn(`Bezpośredni plik Medal jest niedostępny; sprawdzam stronę klipu: ${error.message}`);
+        counts.failed += 1;
+        console.error(`Nie udało się zaimportować załącznika ${attachment.id}: ${error.message}`);
       }
     }
-    if (!file && !notFound) {
-      try {
-        const mediaUrl = await getMedalPageVideoUrl(sourceUrl.toString());
-        file = await downloadVideo(mediaUrl, "medal");
-      } catch (error) {
-        if (error instanceof MediaNotFoundError) notFound = true;
-        else console.warn(`Nie udało się pobrać wideo Medal; zapisuję link: ${error.message}`);
-      }
-    }
-    if (notFound) {
-      counts.skipped += 1;
-      console.warn(`Pomijam niedziałający link Medal ${stableUrl}: HTTP 404.`);
-      continue;
-    }
 
-    try {
-      await saveClip({
-        category,
-        caption: captionFromMessage(message, "Klip z Medal"),
-        importKey: createImportKey(`discord:${message.channelId}:medal:${stableUrl}`),
-        ...(file
-          ? {
-            file: {
-              ...file,
-              filename: `medal-${message.id}${file.contentType === "video/webm"
-                ? ".webm"
-                : file.contentType === "video/quicktime" ? ".mov" : ".mp4"}`,
-            },
-          }
-          : { videoUrl: sourceUrl.toString() }),
-      });
-    } catch (error) {
-      counts.failed += 1;
-      console.error(`Nie udało się zaimportować linku Medal ${stableUrl}: ${error.message}`);
+    for (const videoUrl of getMedalUrls(sourceMessage)) {
+      const sourceUrl = new URL(videoUrl);
+      sourceUrl.hash = "";
+      const stableUrl = canonicalMedalUrl(sourceUrl.toString());
+      const normalizedUrl = new URL(sourceUrl);
+      const fileExtension = path.extname(normalizedUrl.pathname).toLowerCase();
+      const directType = supportedVideoType(null, `video${fileExtension}`);
+      let file = null;
+      let notFound = false;
+      if (directType) {
+        try {
+          file = await downloadVideo(sourceUrl.toString(), "medal", directType);
+        } catch (error) {
+          if (error instanceof MediaNotFoundError) notFound = true;
+          else console.warn(`Bezpośredni plik Medal jest niedostępny; sprawdzam stronę klipu: ${error.message}`);
+        }
+      }
+      if (!file && !notFound) {
+        try {
+          const mediaUrl = await getMedalPageVideoUrl(sourceUrl.toString());
+          file = await downloadVideo(mediaUrl, "medal");
+        } catch (error) {
+          if (error instanceof MediaNotFoundError) notFound = true;
+          else console.warn(`Nie udało się pobrać wideo Medal; zapisuję link: ${error.message}`);
+        }
+      }
+      if (notFound) {
+        counts.skipped += 1;
+        console.warn(`Pomijam niedziałający link Medal ${stableUrl}: HTTP 404.`);
+        continue;
+      }
+
+      try {
+        await saveClip({
+          category,
+          caption: captionFromMessage(sourceMessage, "Klip z Medal"),
+          importKey: createImportKey(`discord:${message.channelId}:medal:${stableUrl}`),
+          ...(file
+            ? {
+              file: {
+                ...file,
+                filename: `medal-${sourceMessage.id}${file.contentType === "video/webm"
+                  ? ".webm"
+                  : file.contentType === "video/quicktime" ? ".mov" : ".mp4"}`,
+              },
+            }
+            : { videoUrl: sourceUrl.toString() }),
+        });
+      } catch (error) {
+        counts.failed += 1;
+        console.error(`Nie udało się zaimportować linku Medal ${stableUrl}: ${error.message}`);
+      }
     }
   }
 }

@@ -17,10 +17,14 @@ export function supportedVideoType(contentType, filename) {
   return videoTypes.get(filename.toLowerCase().slice(filename.lastIndexOf("."))) ?? null;
 }
 
+export function getImportSourceMessages(message) {
+  return [message, ...(message.messageSnapshots?.values() ?? [])];
+}
+
 export function getMedalUrls(message) {
   const candidates = [
-    ...(message.content.match(/https?:\/\/[^\s<>]+/g) ?? []),
-    ...message.embeds.flatMap((embed) => [embed.url, embed.video?.url].filter(Boolean)),
+    ...(message.content?.match(/https?:\/\/[^\s<>]+/g) ?? []),
+    ...(message.embeds ?? []).flatMap((embed) => [embed.url, embed.video?.url].filter(Boolean)),
   ];
   const urls = new Set();
   for (const candidate of candidates) {
@@ -73,7 +77,7 @@ export function extractMedalVideoUrl(html) {
 }
 
 export function captionFromMessage(message, fallback) {
-  const caption = message.content
+  const caption = (message.content ?? "")
     .replace(/https?:\/\/[^\s<>]+/g, "")
     .replace(/\s+/g, " ")
     .trim();
