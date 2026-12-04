@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-export const maxImportedVideoBytes = 10 * 1024 * 1024;
+export const maxImportedVideoBytes = 5 * 1024 * 1024;
 
 const inputExtensions = new Map([
   ["video/mp4", ".mp4"],
@@ -69,7 +69,7 @@ export async function compressImportedVideo(file) {
         };
       }
     }
-    throw new Error("Compressed video still exceeds the 10 MiB import limit.");
+    throw new Error("Compressed video still exceeds the 5 MiB import limit.");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

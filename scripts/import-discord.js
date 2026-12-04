@@ -181,7 +181,7 @@ async function submitClip({ category, caption, importKey, file, videoUrl }) {
 async function saveClip(data) {
   if (data.file) data.file = await compressImportedVideo(data.file);
   if (data.file && data.file.buffer.byteLength > maxImportedVideoBytes) {
-    throw new Error("Media file exceeds the 10 MiB import limit after compression.");
+    throw new Error("Media file exceeds the 5 MiB import limit after compression.");
   }
   const result = await submitClip(data);
   if (result.duplicate) counts.duplicates += 1;
