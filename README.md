@@ -24,7 +24,7 @@ Render Free web services spin down after inactivity and have an ephemeral local 
 
 The importer scans message history in the channels listed in [`scripts/discord-channels.json`](./scripts/discord-channels.json), downloads supported Discord video attachments, and imports Medal links into their mapped categories. It also watches for new messages while the importer process is running. Re-running it is safe: imported Discord attachments and Medal links are deduplicated.
 
-The Discord bot needs the **Message Content Intent** enabled and **View Channel** plus **Read Message History** permission for the mapped channels. Do not grant Administrator. The site only accepts MP4, WebM, and MOV files up to 100 MB. Other attachments are skipped. For public Medal pages, the importer tries the page's Open Graph video URL and downloads it only when Medal exposes an accessible video file on a Medal domain; otherwise it saves the original link. This uses public page metadata, not a documented Medal download API, so Medal may change it. Site uploads must be enabled for imports to be accepted.
+The Discord bot needs the **Message Content Intent** enabled and **View Channel** plus **Read Message History** permission for the mapped channels. Do not grant Administrator. Discord imports are limited to 20 MiB per video: larger MP4, WebM, and MOV files are re-encoded to MP4 at a lower resolution/bitrate before upload. The importer worker must have FFmpeg installed; if compression fails or the result still exceeds 20 MiB, that clip is reported as failed and is not uploaded. Other attachments are skipped. For public Medal pages, the importer tries the page's Open Graph video URL and downloads it only when Medal exposes an accessible video file on a Medal domain; otherwise it saves the original link. Medal links returning HTTP 404 are skipped. This uses public page metadata, not a documented Medal download API, so Medal may change it. Site uploads must be enabled for imports to be accepted.
 
 Set these environment variables for the site and the importer:
 
@@ -32,7 +32,7 @@ Set these environment variables for the site and the importer:
 - `DISCORD_BOT_TOKEN`: the bot token; set this only on the importer.
 - `IMPORT_API_URL`: the site origin, such as `https://your-service.onrender.com`; set this only on the importer.
 
-Generate the import secret with `openssl rand -hex 32`. Add `DISCORD_IMPORT_TOKEN` to the Render web service environment and set the same value, plus `DISCORD_BOT_TOKEN` and `IMPORT_API_URL`, on a separate always-on Node.js 20+ worker. Start that worker with `npm ci` and `npm run import:discord`. For local testing, put the values in `.env`, keep the site running with `npm start`, and run the importer in another terminal. Never commit or share either token. Every importer restart scans history again, but existing imports are not duplicated.
+Generate the import secret with `openssl rand -hex 32`. Add `DISCORD_IMPORT_TOKEN` to the Render web service environment and set the same value, plus `DISCORD_BOT_TOKEN` and `IMPORT_API_URL`, on a separate always-on Node.js 20+ worker with FFmpeg installed and available on `PATH`. Start that worker with `npm ci` and `npm run import:discord`. For local testing, put the values in `.env`, keep the site running with `npm start`, and run the importer in another terminal. Never commit or share either token. Every importer restart scans history again, but existing imports are not duplicated.
 
 ## Local development
 

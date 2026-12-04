@@ -12,6 +12,7 @@ import {
   getMedalUrls,
   supportedVideoType,
 } from "../src/discord-import.js";
+import { compressImportedVideo, maxImportedVideoBytes } from "../src/video-compression.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const channelCategories = JSON.parse(
@@ -28,6 +29,8 @@ const client = new Client({
 });
 const counts = { imported: 0, duplicates: 0, skipped: 0, failed: 0 };
 let messageQueue = Promise.resolve();
+
+class MediaNotFoundError extends Error {}
 
 if (!botToken || !importToken || !apiBaseUrl) {
   throw new Error("DISCORD_BOT_TOKEN, DISCORD_IMPORT_TOKEN, and IMPORT_API_URL are required.");
@@ -67,6 +70,7 @@ async function downloadVideo(urlString, kind, expectedType = null, filename = ""
       continue;
     }
     if (!response.ok || !response.body) {
+      if (response.status === 404) throw new MediaNotFoundError("Media file returned HTTP 404.");
       throw new Error(`Media download failed with HTTP ${response.status}.`);
     }
 
@@ -112,6 +116,7 @@ async function getMedalPageVideoUrl(pageUrl) {
       continue;
     }
     if (!response.ok || !response.body) {
+      if (response.status === 404) throw new MediaNotFoundError("Medal page returned HTTP 404.");
       throw new Error(`Medal page request failed with HTTP ${response.status}.`);
     }
 
@@ -173,6 +178,10 @@ async function submitClip({ category, caption, importKey, file, videoUrl }) {
 }
 
 async function saveClip(data) {
+  if (data.file) data.file = await compressImportedVideo(data.file);
+  if (data.file && data.file.buffer.byteLength > maxImportedVideoBytes) {
+    throw new Error("Media file exceeds the 20 MiB import limit after compression.");
+  }
   const result = await submitClip(data);
   if (result.duplicate) counts.duplicates += 1;
   else counts.imported += 1;
@@ -213,20 +222,28 @@ async function processMessage(message, category) {
     const fileExtension = path.extname(normalizedUrl.pathname).toLowerCase();
     const directType = supportedVideoType(null, `video${fileExtension}`);
     let file = null;
+    let notFound = false;
     if (directType) {
       try {
         file = await downloadVideo(sourceUrl.toString(), "medal", directType);
       } catch (error) {
-        console.warn(`Bezpośredni plik Medal jest niedostępny; sprawdzam stronę klipu: ${error.message}`);
+        if (error instanceof MediaNotFoundError) notFound = true;
+        else console.warn(`Bezpośredni plik Medal jest niedostępny; sprawdzam stronę klipu: ${error.message}`);
       }
     }
-    if (!file) {
+    if (!file && !notFound) {
       try {
         const mediaUrl = await getMedalPageVideoUrl(sourceUrl.toString());
         file = await downloadVideo(mediaUrl, "medal");
       } catch (error) {
-        console.warn(`Nie udało się pobrać wideo Medal; zapisuję link: ${error.message}`);
+        if (error instanceof MediaNotFoundError) notFound = true;
+        else console.warn(`Nie udało się pobrać wideo Medal; zapisuję link: ${error.message}`);
       }
+    }
+    if (notFound) {
+      counts.skipped += 1;
+      console.warn(`Pomijam niedziałający link Medal ${stableUrl}: HTTP 404.`);
+      continue;
     }
 
     try {

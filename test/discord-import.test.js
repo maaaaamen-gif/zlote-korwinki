@@ -10,6 +10,7 @@ import {
   getMedalUrls,
   supportedVideoType,
 } from "../src/discord-import.js";
+import { compressImportedVideo, maxImportedVideoBytes } from "../src/video-compression.js";
 
 test("Discord channel mappings cover every site category exactly once", () => {
   const mappings = JSON.parse(readFileSync(new URL("../scripts/discord-channels.json", import.meta.url), "utf8"));
@@ -57,4 +58,13 @@ test("uses message text for captions and a fallback when it only contains a link
 test("creates stable fixed-length import keys", () => {
   assert.equal(createImportKey("channel:message"), createImportKey("channel:message"));
   assert.match(createImportKey("channel:message"), /^[a-f0-9]{64}$/);
+});
+
+test("keeps imported videos at or below the size limit unchanged", async () => {
+  const file = {
+    buffer: Buffer.alloc(maxImportedVideoBytes),
+    contentType: "video/mp4",
+    filename: "clip.mp4",
+  };
+  assert.equal(await compressImportedVideo(file), file);
 });
