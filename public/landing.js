@@ -42,22 +42,33 @@ async function loadLandingBackground() {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const shuffled = [...clips].sort(() => Math.random() - 0.5);
     const count = 9;
-    grid.replaceChildren(...Array.from({ length: count }, (_, index) => {
+    const videos = Array.from({ length: count }, (_, index) => {
       const clip = shuffled[index % shuffled.length];
       const video = document.createElement("video");
       Object.assign(video, {
         src: clip.mediaUrl,
         muted: true,
-        loop: !reduceMotion,
-        autoplay: !reduceMotion,
+        loop: true,
         playsInline: true,
         preload: "metadata",
       });
       video.setAttribute("aria-hidden", "true");
-      if (!reduceMotion) video.addEventListener("loadeddata", () => video.play().catch(() => {}));
       return video;
-    }));
+    });
+    grid.replaceChildren(...videos);
     grid.classList.add("has-videos");
+
+    if (!reduceMotion) {
+      let activeIndex = 0;
+      const playActiveVideo = () => videos[activeIndex].play().catch(() => {});
+      const rotateVideos = () => {
+        videos[activeIndex].pause();
+        activeIndex = (activeIndex + 1) % videos.length;
+        playActiveVideo();
+      };
+      playActiveVideo();
+      window.setInterval(rotateVideos, 5000);
+    }
   } catch {
     grid.replaceChildren();
   }
