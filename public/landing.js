@@ -1,4 +1,4 @@
-const launchTime = Date.parse("2026-12-10T17:00:00Z");
+const launchTime = Date.parse("2026-12-20T16:00:00+01:00");
 const countdown = document.querySelector("#countdown");
 const countdownLabel = document.querySelector("#countdown-label");
 const enterButton = document.querySelector("#landing-button");

@@ -224,6 +224,43 @@ function publicClip(clip, votedIds) {
   };
 }
 
+async function migrateVotesToCategoryLimit() {
+  const legacyVotes = await votes.find({ category: { $exists: false } })
+    .sort({ createdAt: 1, _id: 1 })
+    .toArray();
+  if (legacyVotes.length === 0) return;
+
+  const clipIds = [...new Set(legacyVotes.map((vote) => vote.clipId.toString()))]
+    .map((id) => new ObjectId(id));
+  const voteClips = await clips.find(
+    { _id: { $in: clipIds } },
+    { projection: { category: 1 } },
+  ).toArray();
+  const categoryByClipId = new Map(voteClips.map((clip) => [clip._id.toString(), clip.category]));
+  const seenVoterCategories = new Set();
+  const updates = [];
+  const duplicates = [];
+
+  for (const vote of legacyVotes) {
+    const category = categoryByClipId.get(vote.clipId.toString());
+    if (!category || !vote.voterId) {
+      duplicates.push(vote._id);
+      continue;
+    }
+
+    const key = `${vote.voterId}:${category}`;
+    if (seenVoterCategories.has(key)) {
+      duplicates.push(vote._id);
+      continue;
+    }
+    seenVoterCategories.add(key);
+    updates.push({ updateOne: { filter: { _id: vote._id }, update: { $set: { category } } } });
+  }
+
+  if (updates.length > 0) await votes.bulkWrite(updates);
+  if (duplicates.length > 0) await votes.deleteMany({ _id: { $in: duplicates } });
+}
+
 async function removeTempFile(filePath) {
   if (!filePath) return;
   try {
@@ -497,16 +534,20 @@ app.get("/api/clips", async (request, response, next) => {
     const pageRows = rows.slice(0, limit);
     const voted = voterId
       ? await votes.find(
-          { voterId, clipId: { $in: pageRows.map((clip) => clip._id) } },
-          { projection: { clipId: 1 } },
+          { voterId, category: { $in: siteSettings.votingCategories } },
+          { projection: { clipId: 1, category: 1 } },
         ).toArray()
       : [];
     const votedIds = new Set(voted.map((vote) => vote.clipId.toString()));
+    const votedCategories = new Set(voted.map((vote) => vote.category));
     return response.json({
-      clips: pageRows.map((clip) => publicClip(
-        clip,
-        isCategoryVotingEnabled(siteSettings, clip.category) ? votedIds : new Set(),
-      )),
+      clips: pageRows.map((clip) => ({
+        ...publicClip(
+          clip,
+          isCategoryVotingEnabled(siteSettings, clip.category) ? votedIds : new Set(),
+        ),
+        hasVotedCategory: votedCategories.has(clip.category),
+      })),
       hasMore,
     });
   } catch (error) {
@@ -666,10 +707,10 @@ app.post("/api/clips/:id/vote", voteLimiter, async (request, response, next) => 
     }
     const voterId = readVoterCookie(request) ?? getVoterId(request, response);
     try {
-      await votes.insertOne({ clipId, voterId, createdAt: new Date() });
+      await votes.insertOne({ clipId, voterId, category: clip.category, createdAt: new Date() });
     } catch (error) {
       if (error.code === 11000) {
-        return response.status(409).json({ error: "Z tego urządzenia oddano już głos na ten klip." });
+        return response.status(409).json({ error: "Z tej przeglądarki oddano już głos w tej kategorii." });
       }
       throw error;
     }
@@ -726,6 +767,8 @@ async function start() {
         { upsert: true },
       ),
     ]);
+    await migrateVotesToCategoryLimit();
+    await votes.createIndex({ voterId: 1, category: 1 }, { unique: true });
     const savedSettings = await settings.findOne({ _id: "site" });
     const uploadsEnabled = savedSettings?.uploadsEnabled !== false;
     const votingCategories = normalizeVotingCategories(

@@ -250,6 +250,7 @@ function createThumb(clip) {
 function createClipCard(clip, rank) {
   const card = document.createElement("article");
   card.className = `clip-card${rank === 1 ? " rank-1" : ""}`;
+  card.dataset.category = clip.category;
   if (rank) {
     const badge = document.createElement("span");
     badge.className = "rank";
@@ -276,21 +277,20 @@ function createClipCard(clip, rank) {
     const vote = document.createElement("button");
     vote.type = "button";
     vote.className = `btn-secondary vote-button${clip.hasVoted ? " voted" : ""}`;
-    vote.textContent = clip.hasVoted ? "Zagłosowano" : "Głosuj";
-    vote.disabled = clip.hasVoted;
+    vote.dataset.clipId = clip.id;
+    vote.textContent = clip.hasVoted ? "Twój głos" : clip.hasVotedCategory ? "Głos oddany" : "Głosuj";
+    vote.disabled = clip.hasVotedCategory;
     vote.addEventListener("click", async () => {
       vote.disabled = true;
       try {
         const result = await api(`/api/clips/${encodeURIComponent(clip.id)}/vote`, { method: "POST" });
         count.textContent = `${result.votes} ${result.votes === 1 ? "głos" : "głosów"}`;
-        vote.textContent = "Zagłosowano";
-        vote.classList.add("voted");
+        markCategoryVoted(clip.category, clip.id);
         toast("Twój głos został zapisany.", "ok");
       } catch (error) {
         toast(error.message, "err");
         if (error.status === 409) {
-          vote.textContent = "Zagłosowano";
-          vote.classList.add("voted");
+          loadClips(true);
         } else {
           vote.disabled = false;
           if (error.status === 403) { await refreshSettings(); loadClips(true); }
@@ -302,6 +302,16 @@ function createClipCard(clip, rank) {
   }
   card.append(content);
   return card;
+}
+
+function markCategoryVoted(category, selectedClipId) {
+  for (const card of document.querySelectorAll(".clip-card")) {
+    if (card.dataset.category !== category) continue;
+    const vote = card.querySelector(".vote-button");
+    vote.disabled = true;
+    vote.classList.toggle("voted", vote.dataset.clipId === selectedClipId);
+    vote.textContent = vote.dataset.clipId === selectedClipId ? "Twój głos" : "Głos oddany";
+  }
 }
 
 function renderChips() {
