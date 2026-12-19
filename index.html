@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@100..150,500..900&family=Onest:wght@400..700&display=swap">
   <link rel="stylesheet" href="/site.css?v=gala-9">
-  <script src="/app.js?v=gala-8" defer></script>
+  <script src="/app.js?v=gala-9" defer></script>
 </head>
 <body>
   <div class="aura" aria-hidden="true"><i></i><span class="grain"></span><div class="sparks" id="sparks"></div></div>
@@ -173,7 +173,10 @@
             <div><strong>Usuń całą galerię</strong><p>Najpierw wyłącz przesyłanie klipów. Usunięte zostaną wszystkie klipy, głosy i pliki.</p></div>
             <button id="btn-delete-all-clips" type="button" class="btn-secondary danger" disabled>Usuń wszystkie klipy</button>
           </div>
-          <h3>Zgłoszone klipy</h3>
+          <div class="admin-bar">
+            <h3>Zgłoszone klipy</h3>
+            <button id="btn-clean-duplicate-medal-links" type="button" class="btn-secondary danger">Wyczyść duplikaty Medal</button>
+          </div>
           <div id="admin-clips"></div>
           <p id="admin-clips-empty" class="notice hidden">Nie ma jeszcze żadnych klipów.</p>
           <p id="admin-clips-error" class="error hidden" role="alert"></p>

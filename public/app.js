@@ -637,6 +637,25 @@ async function deleteAllClips() {
   }
 }
 
+async function cleanupDuplicateMedalLinks() {
+  const confirmed = window.confirm(
+    "Usunąć linki Medal bez pliku, jeśli istnieje klip z plikiem o identycznym tytule i kategorii? Głosy oddane na usuwane linki również zostaną usunięte. Zatrzymaj importer na czas tej operacji."
+  );
+  if (!confirmed) return;
+
+  const button = $("#btn-clean-duplicate-medal-links");
+  button.disabled = true;
+  try {
+    const result = await api("/api/admin/cleanup-duplicate-medal-links", { method: "POST" });
+    toast(`Usunięto ${result.deletedClips} linków Medal i ${result.deletedVotes} głosów.`, "ok");
+    await loadAdminClips(true);
+  } catch (error) {
+    toast(error.message, "err");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function loadAdminClips(reset = false) {
   if (reset) state.adminPage = 0;
   try {
@@ -686,6 +705,7 @@ $("#btn-toggle-uploads").addEventListener("click", () => saveSetting("uploadsEna
 $("#btn-enable-all-voting").addEventListener("click", () => saveSetting("votingAll", true));
 $("#btn-disable-all-voting").addEventListener("click", () => saveSetting("votingAll", false));
 $("#btn-delete-all-clips").addEventListener("click", deleteAllClips);
+$("#btn-clean-duplicate-medal-links").addEventListener("click", cleanupDuplicateMedalLinks);
 $("#btn-admin-previous").addEventListener("click", () => { if (state.adminPage > 0) { state.adminPage -= 1; loadAdminClips(); } });
 $("#btn-admin-next").addEventListener("click", () => { if (state.adminMore) { state.adminPage += 1; loadAdminClips(); } });
 

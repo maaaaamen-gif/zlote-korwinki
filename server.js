@@ -24,6 +24,7 @@ import {
   normalizeDiscordUserBatch,
   publicDiscordUser,
 } from "./src/discord-users.js";
+import { findDuplicateMedalLinkIds } from "./src/clip-deduplication.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const maxUploadBytes = 100 * 1024 * 1024;
@@ -482,6 +483,30 @@ app.put("/api/admin/clips/:id/contributors", requireSameOrigin, requireAdmin, as
     return response.json({
       contributors: contributorIds.map((id) => userById.get(id)),
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/admin/cleanup-duplicate-medal-links", requireSameOrigin, requireAdmin, async (_request, response, next) => {
+  try {
+    const cleanupResult = await mongoClient.withSession((session) => session.withTransaction(async () => {
+      const links = await clips.find(
+        { videoUrl: { $type: "string" }, mediaId: null },
+        { session, projection: { _id: 1, caption: 1, category: 1, videoUrl: 1, mediaId: 1 } },
+      ).toArray();
+      const mediaClips = await clips.find(
+        { mediaId: { $type: "objectId" } },
+        { session, projection: { caption: 1, category: 1 } },
+      ).toArray();
+      const duplicateIds = findDuplicateMedalLinkIds(links, mediaClips);
+      if (duplicateIds.length === 0) return { deletedClips: 0, deletedVotes: 0 };
+
+      const voteResult = await votes.deleteMany({ clipId: { $in: duplicateIds } }, { session });
+      const clipResult = await clips.deleteMany({ _id: { $in: duplicateIds }, mediaId: null }, { session });
+      return { deletedClips: clipResult.deletedCount, deletedVotes: voteResult.deletedCount };
+    }));
+    return response.json(cleanupResult);
   } catch (error) {
     return next(error);
   }

@@ -267,6 +267,7 @@ function attachmentName(attachment) {
 
 async function processMessage(message, category) {
   for (const sourceMessage of getImportSourceMessages(message)) {
+    let importedVideoAttachment = false;
     for (const attachment of sourceMessage.attachments.values()) {
       const filename = attachmentName(attachment);
       const contentType = supportedVideoType(attachment.contentType, filename);
@@ -283,13 +284,23 @@ async function processMessage(message, category) {
           importKey: createImportKey(`discord:${message.channelId}:attachment:${attachment.id}`),
           file: { ...file, filename },
         });
+        importedVideoAttachment = true;
       } catch (error) {
         counts.failed += 1;
         console.error(`Nie udało się zaimportować załącznika ${attachment.id}: ${error.message}`);
       }
     }
 
-    for (const videoUrl of getMedalUrls(sourceMessage)) {
+    const medalUrls = getMedalUrls(sourceMessage);
+    if (importedVideoAttachment) {
+      for (const videoUrl of medalUrls) {
+        counts.skipped += 1;
+        console.log(`Pomijam link Medal ${canonicalMedalUrl(videoUrl)}: wiadomość zawiera już zaimportowane wideo.`);
+      }
+      continue;
+    }
+
+    for (const videoUrl of medalUrls) {
       const sourceUrl = new URL(videoUrl);
       sourceUrl.hash = "";
       const stableUrl = canonicalMedalUrl(sourceUrl.toString());
