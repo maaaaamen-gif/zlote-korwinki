@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, Events, GatewayIntentBits } from "discord.js";
 import { CATEGORIES } from "../src/clip-validation.js";
+import { discordMemberProfile, MAX_DISCORD_USER_BATCH_SIZE } from "../src/discord-users.js";
 import {
   canonicalMedalUrl,
   captionFromMessage,
@@ -26,10 +27,16 @@ const maxUploadBytes = 100 * 1024 * 1024;
 const allowedDiscordHosts = new Set(["cdn.discordapp.com", "cdn.discordapp.net", "media.discordapp.net"]);
 const medalHost = (hostname) => hostname === "medal.tv" || hostname.endsWith(".medal.tv");
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.MessageContent,
+  ],
 });
 const counts = { imported: 0, duplicates: 0, skipped: 0, failed: 0 };
 let messageQueue = Promise.resolve();
+let memberSyncQueue = Promise.resolve();
 
 class MediaNotFoundError extends Error {}
 
@@ -44,6 +51,7 @@ for (const [channelId, category] of Object.entries(channelCategories)) {
 }
 
 const importUrl = new URL("/api/import/clips", apiBaseUrl);
+const discordUsersImportUrl = new URL("/api/import/discord-users", apiBaseUrl);
 if (!["http:", "https:"].includes(importUrl.protocol)) {
   throw new Error("IMPORT_API_URL must use HTTP or HTTPS.");
 }
@@ -178,6 +186,71 @@ async function submitClip({ category, caption, importKey, file, videoUrl }) {
   throw new Error("Site import failed after retrying.");
 }
 
+async function submitDiscordUsers(users) {
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const response = await fetch(discordUsersImportUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-import-token": importToken,
+      },
+      body: JSON.stringify({ users }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+      const retryAfter = Number(response.headers.get("retry-after"));
+      const delay = Number.isFinite(retryAfter) && retryAfter > 0
+        ? retryAfter * 1000
+        : 1000 * (2 ** attempt);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      continue;
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `User sync failed with HTTP ${response.status}.`);
+    return result;
+  }
+  throw new Error("Discord user sync failed after retrying.");
+}
+
+async function syncDiscordMembers() {
+  const guildIds = new Set();
+  for (const channelId of Object.keys(channelCategories)) {
+    try {
+      const channel = await client.channels.fetch(channelId);
+      if (channel?.guildId) guildIds.add(channel.guildId);
+    } catch (error) {
+      counts.failed += 1;
+      console.error(`Nie udało się ustalić serwera kanału ${channelId}: ${error.message}`);
+    }
+  }
+  if (guildIds.size === 0) throw new Error("Could not find any guild containing a mapped channel.");
+
+  let totalSynced = 0;
+  for (const guildId of guildIds) {
+    const guild = await client.guilds.fetch(guildId);
+    const members = await guild.members.fetch();
+    const profiles = [...members.values()].map(discordMemberProfile).filter(Boolean);
+    for (let offset = 0; offset < profiles.length; offset += MAX_DISCORD_USER_BATCH_SIZE) {
+      const batch = profiles.slice(offset, offset + MAX_DISCORD_USER_BATCH_SIZE);
+      await submitDiscordUsers(batch);
+      totalSynced += batch.length;
+    }
+    console.log(`Discord: zsynchronizowano ${profiles.length} osób z serwera ${guild.name} (pominięto konta botów).`);
+  }
+  console.log(`Discord: łącznie zsynchronizowano ${totalSynced} użytkowników.`);
+}
+
+function queueMemberProfileSync(member) {
+  const profile = discordMemberProfile(member);
+  if (!profile) return;
+  memberSyncQueue = memberSyncQueue
+    .then(() => submitDiscordUsers([profile]))
+    .catch((error) => {
+      counts.failed += 1;
+      console.error(`Nie udało się zaktualizować profilu Discord ${profile.id}: ${error.message}`);
+    });
+}
+
 async function saveClip(data) {
   if (data.file) data.file = await compressImportedVideo(data.file);
   if (data.file && data.file.buffer.byteLength > maxImportedVideoBytes) {
@@ -310,8 +383,19 @@ client.on(Events.MessageCreate, (message) => {
     });
 });
 
+client.on(Events.GuildMemberAdd, queueMemberProfileSync);
+client.on(Events.GuildMemberUpdate, (_oldMember, newMember) => queueMemberProfileSync(newMember));
+
 client.once(Events.ClientReady, async () => {
   console.log(`Importer zalogowany jako ${client.user.tag}. Rozpoczynam skanowanie historii.`);
+  try {
+    await syncDiscordMembers();
+  } catch (error) {
+    counts.failed += 1;
+    console.error(
+      `Nie udało się pobrać członków serwera Discord. Włącz Server Members Intent w Developer Portal i uruchom importer ponownie: ${error.message}`,
+    );
+  }
   for (const [channelId, category] of Object.entries(channelCategories)) {
     try {
       await backfillChannel(channelId, category);

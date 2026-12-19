@@ -19,6 +19,11 @@ import {
   verifyAdminSession,
 } from "./src/admin-auth.js";
 import { isCategoryVotingEnabled, normalizeVotingCategories } from "./src/site-settings.js";
+import {
+  normalizeContributorIds,
+  normalizeDiscordUserBatch,
+  publicDiscordUser,
+} from "./src/discord-users.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const maxUploadBytes = 100 * 1024 * 1024;
@@ -53,7 +58,7 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-      "img-src": ["'self'", "data:", "blob:", "https://i.ytimg.com"],
+      "img-src": ["'self'", "data:", "blob:", "https://i.ytimg.com", "https://cdn.discordapp.com"],
       "media-src": ["'self'", "blob:"],
       "frame-src": ["https://www.youtube-nocookie.com"],
       "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
@@ -61,7 +66,7 @@ app.use(helmet({
     },
   },
 }));
-app.use(express.json({ limit: "16kb" }));
+app.use(express.json({ limit: "1mb" }));
 app.use(express.static(path.join(__dirname, "public"), { index: false, maxAge: "1h" }));
 
 const apiLimiter = rateLimit({
@@ -69,7 +74,7 @@ const apiLimiter = rateLimit({
   limit: 300,
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  skip: (request) => request.path === "/import/clips",
+  skip: (request) => ["/import/clips", "/import/discord-users"].includes(request.path),
 });
 const importLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -104,6 +109,7 @@ app.use("/api/admin", (_request, response, next) => {
 let clips;
 let votes;
 let settings;
+let discordUsers;
 let bucket;
 let mongoClient;
 
@@ -209,7 +215,16 @@ function readVoterCookie(request) {
   return voterId && /^[0-9a-f-]{36}$/i.test(voterId) ? voterId : null;
 }
 
-function publicClip(clip, votedIds) {
+async function findDiscordUsersByIds(ids) {
+  if (ids.length === 0) return new Map();
+  const users = await discordUsers.find(
+    { _id: { $in: ids } },
+    { projection: { username: 1, displayName: 1, avatarUrl: 1 } },
+  ).toArray();
+  return new Map(users.map((user) => [user._id, publicDiscordUser(user)]));
+}
+
+function publicClip(clip, votedIds, userById) {
   const mediaId = clip.mediaId?.toString();
   return {
     id: clip._id.toString(),
@@ -221,6 +236,9 @@ function publicClip(clip, votedIds) {
     createdAt: clip.createdAt,
     votes: clip.votes,
     hasVoted: votedIds.has(clip._id.toString()),
+    contributors: (clip.contributorIds ?? [])
+      .map((id) => userById.get(id))
+      .filter(Boolean),
   };
 }
 
@@ -365,6 +383,18 @@ app.patch("/api/admin/settings", requireSameOrigin, requireAdmin, async (request
   }
 });
 
+app.get("/api/admin/discord-users", requireAdmin, async (_request, response, next) => {
+  try {
+    const users = await discordUsers.find(
+      {},
+      { projection: { username: 1, displayName: 1, avatarUrl: 1 } },
+    ).sort({ displayName: 1, _id: 1 }).toArray();
+    return response.json({ users: users.map(publicDiscordUser) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.get("/api/admin/clips", requireAdmin, async (request, response, next) => {
   try {
     const page = Number.parseInt(String(request.query.page ?? "0"), 10);
@@ -392,15 +422,50 @@ app.get("/api/admin/clips", requireAdmin, async (request, response, next) => {
     ]).toArray();
 
     const hasMore = rows.length > limit;
+    const pageRows = rows.slice(0, limit);
+    const userIds = [...new Set(pageRows.flatMap((clip) => clip.contributorIds ?? []))];
+    const userById = await findDiscordUsersByIds(userIds);
     return response.json({
-      clips: rows.slice(0, limit).map((clip) => ({
+      clips: pageRows.map((clip) => ({
         id: clip._id.toString(),
         caption: clip.caption,
         category: clip.category,
         votes: clip.votes,
         createdAt: clip.createdAt,
+        contributors: (clip.contributorIds ?? [])
+          .map((id) => userById.get(id))
+          .filter(Boolean),
       })),
       hasMore,
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.put("/api/admin/clips/:id/contributors", requireSameOrigin, requireAdmin, async (request, response, next) => {
+  if (!ObjectId.isValid(request.params.id)) {
+    return response.status(404).json({ error: "Nie znaleziono klipu." });
+  }
+  try {
+    const contributorIds = normalizeContributorIds(request.body?.contributorIds);
+    const matchingUsers = await discordUsers.find(
+      { _id: { $in: contributorIds } },
+      { projection: { username: 1, displayName: 1, avatarUrl: 1 } },
+    ).toArray();
+    if (matchingUsers.length !== contributorIds.length) {
+      return response.status(400).json({ error: "Nie znaleziono jednego lub więcej użytkowników Discorda." });
+    }
+
+    const result = await clips.updateOne(
+      { _id: new ObjectId(request.params.id) },
+      { $set: { contributorIds } },
+    );
+    if (result.matchedCount === 0) return response.status(404).json({ error: "Nie znaleziono klipu." });
+
+    const userById = new Map(matchingUsers.map((user) => [user._id, publicDiscordUser(user)]));
+    return response.json({
+      contributors: contributorIds.map((id) => userById.get(id)),
     });
   } catch (error) {
     return next(error);
@@ -540,11 +605,14 @@ app.get("/api/clips", async (request, response, next) => {
       : [];
     const votedIds = new Set(voted.map((vote) => vote.clipId.toString()));
     const votedCategories = new Set(voted.map((vote) => vote.category));
+    const userIds = [...new Set(pageRows.flatMap((clip) => clip.contributorIds ?? []))];
+    const userById = await findDiscordUsersByIds(userIds);
     return response.json({
       clips: pageRows.map((clip) => ({
         ...publicClip(
           clip,
           isCategoryVotingEnabled(siteSettings, clip.category) ? votedIds : new Set(),
+          userById,
         ),
         hasVotedCategory: votedCategories.has(clip.category),
       })),
@@ -600,6 +668,38 @@ app.post("/api/clips", submissionLimiter, requireUploadsEnabled, upload.single("
     } catch (cleanupError) {
       console.error("Failed to remove temporary uploaded file.", cleanupError);
     }
+  }
+});
+
+app.post("/api/import/discord-users", requireImportToken, importLimiter, async (request, response, next) => {
+  try {
+    const users = normalizeDiscordUserBatch(request.body?.users);
+    const syncedAt = new Date();
+    const result = await discordUsers.bulkWrite(
+      users.map((user) => ({
+        updateOne: {
+          filter: { _id: user.id },
+          update: {
+            $set: {
+              username: user.username,
+              displayName: user.displayName,
+              avatarUrl: user.avatarUrl,
+              updatedAt: syncedAt,
+            },
+            $setOnInsert: { createdAt: syncedAt },
+          },
+          upsert: true,
+        },
+      })),
+      { ordered: false },
+    );
+    return response.json({
+      synced: users.length,
+      inserted: result.upsertedCount,
+      updated: result.modifiedCount,
+    });
+  } catch (error) {
+    return next(error);
   }
 });
 
@@ -752,6 +852,7 @@ async function start() {
     clips = database.collection("clips");
     votes = database.collection("clip_votes");
     settings = database.collection("site_settings");
+    discordUsers = database.collection("discord_users");
     bucket = new GridFSBucket(database, { bucketName: "clip_media" });
     await Promise.all([
       clips.createIndex({ category: 1, createdAt: -1 }),

@@ -1,7 +1,24 @@
 const $ = (s) => document.querySelector(s);
 const PAGE_SIZE = 20;
+const MAX_CLIP_CONTRIBUTORS = 10;
 const TABS = { zglos: "submit", galeria: "gallery", admin: "admin" };
-const state = { categories: [], settings: null, filter: "", page: 0, hasMore: true, busy: false, adminPage: 0, adminMore: false, saving: false, deletingAll: false, tab: "submit" };
+const state = {
+  categories: [],
+  settings: null,
+  filter: "",
+  page: 0,
+  hasMore: true,
+  busy: false,
+  adminPage: 0,
+  adminMore: false,
+  saving: false,
+  deletingAll: false,
+  tab: "submit",
+  discordUsers: [],
+  discordUsersError: null,
+  contributorClip: null,
+  selectedContributorIds: new Set(),
+};
 
 function toast(message, type = "") {
   const el = document.createElement("div");
@@ -247,6 +264,27 @@ function createThumb(clip) {
   return thumb;
 }
 
+function createContributorList(contributors) {
+  if (!contributors?.length) return null;
+  const list = document.createElement("div");
+  list.className = "clip-contributors";
+  list.setAttribute("aria-label", "Użytkownicy przypisani do klipu");
+  for (const user of contributors) {
+    const item = document.createElement("span");
+    item.className = "clip-contributor";
+    const avatar = Object.assign(document.createElement("img"), {
+      src: user.avatarUrl,
+      alt: "",
+      loading: "lazy",
+      title: user.displayName,
+    });
+    const name = Object.assign(document.createElement("span"), { textContent: user.displayName });
+    item.append(avatar, name);
+    list.append(item);
+  }
+  return list;
+}
+
 function createClipCard(clip, rank) {
   const card = document.createElement("article");
   card.className = `clip-card${rank === 1 ? " rank-1" : ""}`;
@@ -267,6 +305,8 @@ function createClipCard(clip, rank) {
   category.className = "clip-category";
   category.textContent = clip.category;
   content.append(title, category);
+  const contributors = createContributorList(clip.contributors);
+  if (contributors) content.append(contributors);
 
   if (state.settings?.votingCategories?.includes(clip.category)) {
     const actions = document.createElement("div");
@@ -386,9 +426,22 @@ async function loadAdminSession() {
     applySettings();
     updateAdminControls();
     showAdmin(true);
-    await loadAdminClips(true);
+    await Promise.all([loadAdminClips(true), loadDiscordUsers()]);
   } catch {
     showAdmin(false);
+  }
+}
+
+async function loadDiscordUsers() {
+  try {
+    const result = await api("/api/admin/discord-users");
+    state.discordUsers = result.users;
+    state.discordUsersError = null;
+    if ($("#contributors-dialog").open) renderContributorOptions();
+  } catch (error) {
+    state.discordUsers = [];
+    state.discordUsersError = error.message;
+    $("#contributors-picker-status").textContent = `Nie udało się pobrać użytkowników Discorda: ${error.message}`;
   }
 }
 
@@ -447,15 +500,109 @@ function createAdminRow(clip) {
   const meta = Object.assign(document.createElement("p"), { textContent: `${clip.category} · ${clip.votes} głosów` });
   info.append(title, meta);
   const actions = Object.assign(document.createElement("div"), { className: "admin-clip-actions" });
+  const assign = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "admin-contributors",
+  });
+  assign.setAttribute("aria-label", `Przypisz osoby do klipu ${clip.caption}`);
+  const avatars = Object.assign(document.createElement("span"), { className: "admin-contributors-avatars" });
+  for (const user of (clip.contributors ?? []).slice(0, 4)) {
+    avatars.append(Object.assign(document.createElement("img"), {
+      src: user.avatarUrl,
+      alt: "",
+      title: user.displayName,
+    }));
+  }
+  const assignLabel = Object.assign(document.createElement("span"), {
+    textContent: clip.contributors?.length ? `Osoby (${clip.contributors.length})` : "Przypisz osoby",
+  });
+  assign.append(avatars, assignLabel);
+  assign.addEventListener("click", () => openContributorPicker(clip));
   const reset = Object.assign(document.createElement("button"), { type: "button", className: "btn-secondary", textContent: "Wyzeruj głosy", disabled: clip.votes === 0 });
   reset.addEventListener("click", () => window.confirm(`Usunąć wszystkie głosy na klip „${clip.caption}”?`)
     && manageClip(`/api/admin/clips/${encodeURIComponent(clip.id)}/votes`, "Głosy usunięte."));
   const remove = Object.assign(document.createElement("button"), { type: "button", className: "btn-secondary danger", textContent: "Usuń klip" });
   remove.addEventListener("click", () => window.confirm(`Usunąć klip „${clip.caption}” razem z głosami i plikiem?`)
     && manageClip(`/api/admin/clips/${encodeURIComponent(clip.id)}`, "Klip usunięty."));
-  actions.append(reset, remove);
+  actions.append(assign, reset, remove);
   row.append(info, actions);
   return row;
+}
+
+function renderContributorOptions() {
+  const list = $("#contributors-user-list");
+  const query = $("#contributors-search").value.trim().toLocaleLowerCase();
+  const users = state.discordUsers.filter((user) =>
+    `${user.displayName} ${user.username}`.toLocaleLowerCase().includes(query)
+  );
+  const selectedCount = state.selectedContributorIds.size;
+  const status = state.discordUsersError
+    ? `Nie udało się pobrać użytkowników Discorda: ${state.discordUsersError}`
+    : state.discordUsers.length === 0
+      ? "Lista jest pusta. Uruchom importera ponownie po włączeniu Server Members Intent w Discord Developer Portal."
+      : users.length === 0
+        ? "Nie znaleziono pasujących użytkowników."
+        : `Wybrano ${selectedCount} z ${MAX_CLIP_CONTRIBUTORS} osób. Kliknij profil, aby go dodać lub usunąć.`;
+  $("#contributors-picker-status").textContent = status;
+  list.replaceChildren(...users.map((user) => {
+    const selected = state.selectedContributorIds.has(user.id);
+    const option = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "contributor-option",
+    });
+    option.setAttribute("aria-pressed", String(selected));
+    option.setAttribute("aria-label", `${selected ? "Usuń" : "Dodaj"} ${user.displayName}`);
+    option.dataset.userId = user.id;
+    const avatar = Object.assign(document.createElement("img"), { src: user.avatarUrl, alt: "", loading: "lazy" });
+    const name = Object.assign(document.createElement("span"), { textContent: user.displayName });
+    option.append(avatar, name);
+    option.addEventListener("click", () => {
+      if (state.selectedContributorIds.has(user.id)) {
+        state.selectedContributorIds.delete(user.id);
+      } else if (state.selectedContributorIds.size >= MAX_CLIP_CONTRIBUTORS) {
+        toast(`Możesz przypisać maksymalnie ${MAX_CLIP_CONTRIBUTORS} osób.`, "err");
+        return;
+      } else {
+        state.selectedContributorIds.add(user.id);
+      }
+      renderContributorOptions();
+      list.querySelector(`[data-user-id="${user.id}"]`)?.focus();
+    });
+    return option;
+  }));
+}
+
+function openContributorPicker(clip) {
+  state.contributorClip = clip;
+  state.selectedContributorIds = new Set((clip.contributors ?? []).map((user) => user.id));
+  $("#contributors-dialog-caption").textContent = clip.caption;
+  $("#contributors-search").value = "";
+  $("#contributors-picker-error").classList.add("hidden");
+  renderContributorOptions();
+  $("#contributors-dialog").showModal();
+  void loadDiscordUsers();
+}
+
+async function saveClipContributors() {
+  if (!state.contributorClip) return;
+  const saveButton = $("#contributors-save");
+  saveButton.disabled = true;
+  $("#contributors-picker-error").classList.add("hidden");
+  try {
+    await api(`/api/admin/clips/${encodeURIComponent(state.contributorClip.id)}/contributors`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contributorIds: [...state.selectedContributorIds] }),
+    });
+    $("#contributors-dialog").close();
+    toast("Przypisanie użytkowników zapisane.", "ok");
+    await loadAdminClips();
+  } catch (error) {
+    $("#contributors-picker-error").textContent = error.message;
+    $("#contributors-picker-error").classList.remove("hidden");
+  } finally {
+    saveButton.disabled = false;
+  }
 }
 
 async function manageClip(url, successMessage) {
@@ -503,6 +650,14 @@ async function loadAdminClips(reset = false) {
     $("#admin-clips-error").classList.remove("hidden");
   }
 }
+
+$("#contributors-search").addEventListener("input", renderContributorOptions);
+$("#contributors-save").addEventListener("click", saveClipContributors);
+$("#contributors-close").addEventListener("click", () => $("#contributors-dialog").close());
+$("#contributors-cancel").addEventListener("click", () => $("#contributors-dialog").close());
+$("#contributors-dialog").addEventListener("click", (event) => {
+  if (event.target.id === "contributors-dialog") $("#contributors-dialog").close();
+});
 
 $("#admin-login-form").addEventListener("submit", async (event) => {
   event.preventDefault();

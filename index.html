@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@100..150,500..900&family=Onest:wght@400..700&display=swap">
-  <link rel="stylesheet" href="/site.css?v=gala-7">
-  <script src="/app.js?v=gala-6" defer></script>
+  <link rel="stylesheet" href="/site.css?v=gala-8">
+  <script src="/app.js?v=gala-7" defer></script>
 </head>
 <body>
   <div class="aura" aria-hidden="true"><i></i><span class="grain"></span><div class="sparks" id="sparks"></div></div>
@@ -194,6 +194,28 @@
       <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
     <div id="lightbox-body"></div>
+  </dialog>
+  <dialog id="contributors-dialog" aria-labelledby="contributors-dialog-title">
+    <div class="contributors-dialog-content">
+      <div class="admin-bar">
+        <div>
+          <h2 id="contributors-dialog-title">Przypisz osoby</h2>
+          <p id="contributors-dialog-caption"></p>
+        </div>
+        <button id="contributors-close" class="btn-secondary" type="button">Zamknij</button>
+      </div>
+      <div class="field">
+        <label for="contributors-search">Szukaj użytkownika Discorda</label>
+        <input id="contributors-search" type="search" autocomplete="off">
+      </div>
+      <p id="contributors-picker-status" class="notice" role="status"></p>
+      <div id="contributors-user-list" class="contributors-user-list"></div>
+      <p id="contributors-picker-error" class="error hidden" role="alert"></p>
+      <div class="row">
+        <button id="contributors-cancel" class="btn-secondary" type="button">Anuluj</button>
+        <button id="contributors-save" class="btn-primary" type="button">Zapisz przypisanie</button>
+      </div>
+    </div>
   </dialog>
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 </body>

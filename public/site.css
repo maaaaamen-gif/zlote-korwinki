@@ -273,6 +273,9 @@ fieldset:disabled .field, fieldset:disabled .source-switch { opacity: .5; }
 }
 .clip-content h3 { display: none; }
 .clip-category { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+.clip-contributors { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; }
+.clip-contributor { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: .8rem; }
+.clip-contributor img { width: 26px; height: 26px; border: 1px solid rgba(243, 192, 90, .55); border-radius: 50%; object-fit: cover; }
 .clip-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; }
 .votes { font: 800 1.4rem var(--display); background: linear-gradient(135deg, var(--gold-hi), var(--gold)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .vote-button { padding: 9px 18px; }
@@ -309,6 +312,20 @@ dialog::backdrop { background: rgba(2, 3, 5, .85); backdrop-filter: blur(6px); }
 .admin-setting, .admin-clip, .admin-voting-category { padding: 13px 0; border-top: 1px solid var(--line); }
 .admin-setting p, .admin-clip p { margin: 4px 0 0; color: var(--muted); }
 .admin-clip-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-contributors { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.admin-contributors:hover { border-color: var(--gold); }
+.admin-contributors-avatars { display: inline-flex; padding-left: 4px; }
+.admin-contributors-avatars img { width: 26px; height: 26px; margin-left: -4px; border: 2px solid var(--surface); border-radius: 50%; object-fit: cover; }
+.contributors-dialog-content { padding: 24px; }
+.contributors-dialog-content h2 { margin: 0; font-size: 1.25rem; }
+.contributors-dialog-content .admin-bar { margin-bottom: 18px; }
+.contributors-dialog-content .field { margin-bottom: 12px; }
+.contributors-user-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; max-height: 42vh; overflow-y: auto; margin: 14px 0 20px; }
+.contributor-option { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
+.contributor-option[aria-pressed="true"] { border-color: var(--gold); background: rgba(243, 192, 90, .14); }
+.contributor-option img { width: 36px; height: 36px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; }
+.contributor-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contributors-dialog-content > .row { justify-content: flex-end; }
 .admin-voting details { margin-bottom: 28px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .admin-voting summary { padding: 13px 0; color: var(--muted); cursor: pointer; }
 .danger { color: var(--bad); border-color: rgba(255, 122, 122, .45); }
@@ -329,6 +346,8 @@ html[data-enter] .rise { animation: rise .7s var(--ease-out) both; animation-del
   .bar-in { height: auto; flex-direction: column; align-items: flex-start; padding: 10px 0 0; gap: 2px; }
   .tabs { width: 100%; justify-content: space-between; }
   .admin-clip, .admin-setting { flex-direction: column; align-items: flex-start; }
+  .contributors-dialog-content { padding: 18px; }
+  .contributors-user-list { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .aura::before, .aura::after, .aura i { filter: blur(60px); }
 }
 @media (prefers-reduced-motion: reduce) {
