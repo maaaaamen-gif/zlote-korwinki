@@ -9,6 +9,8 @@ import {
   extractMedalVideoUrl,
   getImportSourceMessages,
   getMedalUrls,
+  maxImportedImageBytes,
+  supportedImageType,
   supportedVideoType,
 } from "../src/discord-import.js";
 import { compressImportedVideo, maxImportedVideoBytes } from "../src/video-compression.js";
@@ -24,6 +26,21 @@ test("supports only the video formats accepted by the site", () => {
   assert.equal(supportedVideoType("application/octet-stream", "clip.MOV"), "video/quicktime");
   assert.equal(supportedVideoType("image/jpeg", "clip.mp4"), null);
   assert.equal(supportedVideoType(null, "clip.avi"), null);
+});
+
+test("supports common image formats for image-only Discord channels", () => {
+  assert.equal(maxImportedImageBytes, 1024 * 1024);
+  assert.equal(supportedImageType("image/jpeg", "art.jpg"), "image/jpeg");
+  assert.equal(supportedImageType("application/octet-stream", "art.PNG"), "image/png");
+  assert.equal(supportedImageType("image/gif", "art.gif"), "image/gif");
+  assert.equal(supportedImageType("image/svg+xml", "art.svg"), null);
+  assert.equal(supportedImageType(null, "art.tiff"), null);
+});
+
+test("maps the art-only Discord channels to their site categories", () => {
+  const mappings = JSON.parse(readFileSync(new URL("../scripts/discord-channels.json", import.meta.url), "utf8"));
+  assert.equal(mappings["1559309833855828080"], "Artysta roku");
+  assert.equal(mappings["1559309811584213122"], "Antyartysta roku");
 });
 
 test("extracts unique HTTPS Medal links from message text and embeds", () => {

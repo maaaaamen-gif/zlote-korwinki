@@ -5,6 +5,17 @@ const videoTypes = new Map([
   [".webm", "video/webm"],
   [".mov", "video/quicktime"],
 ]);
+const imageTypes = new Map([
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".png", "image/png"],
+  [".webp", "image/webp"],
+  [".gif", "image/gif"],
+  [".avif", "image/avif"],
+  [".bmp", "image/bmp"],
+]);
+const acceptedImageTypes = new Set(imageTypes.values());
+export const maxImportedImageBytes = 1024 * 1024;
 
 export function createImportKey(source) {
   return createHash("sha256").update(source).digest("hex");
@@ -15,6 +26,13 @@ export function supportedVideoType(contentType, filename) {
   if (["video/mp4", "video/webm", "video/quicktime"].includes(type)) return type;
   if (type && type !== "application/octet-stream") return null;
   return videoTypes.get(filename.toLowerCase().slice(filename.lastIndexOf("."))) ?? null;
+}
+
+export function supportedImageType(contentType, filename) {
+  const type = contentType?.split(";")[0].trim().toLowerCase();
+  if (acceptedImageTypes.has(type)) return type;
+  if (type && type !== "application/octet-stream") return null;
+  return imageTypes.get(filename.toLowerCase().slice(filename.lastIndexOf("."))) ?? null;
 }
 
 export function getImportSourceMessages(message) {

@@ -12,6 +12,8 @@ import {
   extractMedalVideoUrl,
   getImportSourceMessages,
   getMedalUrls,
+  maxImportedImageBytes,
+  supportedImageType,
   supportedVideoType,
 } from "../src/discord-import.js";
 import { compressImportedVideo, maxImportedVideoBytes } from "../src/video-compression.js";
@@ -24,6 +26,7 @@ const botToken = process.env.DISCORD_BOT_TOKEN;
 const importToken = process.env.DISCORD_IMPORT_TOKEN;
 const apiBaseUrl = process.env.IMPORT_API_URL;
 const maxUploadBytes = 100 * 1024 * 1024;
+const imageOnlyChannelIds = new Set(["1559309833855828080", "1559309811584213122"]);
 const allowedDiscordHosts = new Set(["cdn.discordapp.com", "cdn.discordapp.net", "media.discordapp.net"]);
 const medalHost = (hostname) => hostname === "medal.tv" || hostname.endsWith(".medal.tv");
 const client = new Client({
@@ -39,6 +42,7 @@ let messageQueue = Promise.resolve();
 let memberSyncQueue = Promise.resolve();
 
 class MediaNotFoundError extends Error {}
+class MediaTooLargeError extends Error {}
 
 if (!botToken || !importToken || !apiBaseUrl) {
   throw new Error("DISCORD_BOT_TOKEN, DISCORD_IMPORT_TOKEN, and IMPORT_API_URL are required.");
@@ -61,10 +65,13 @@ function isAllowedHost(hostname, kind) {
   return medalHost(hostname);
 }
 
-async function downloadVideo(urlString, kind, expectedType = null, filename = "") {
+async function downloadMedia(urlString, kind, expectedType = null, filename = "", {
+  maxBytes = maxUploadBytes,
+  typeResolver = supportedVideoType,
+} = {}) {
   let url = new URL(urlString);
   if (url.protocol !== "https:" || !isAllowedHost(url.hostname, kind)) {
-    throw new Error("Video URL is not from an allowed HTTPS host.");
+    throw new Error("Media URL is not from an allowed HTTPS host.");
   }
 
   for (let redirects = 0; redirects <= 3; redirects += 1) {
@@ -84,22 +91,24 @@ async function downloadVideo(urlString, kind, expectedType = null, filename = ""
     }
 
     const contentLength = Number(response.headers.get("content-length"));
-    if (Number.isFinite(contentLength) && contentLength > maxUploadBytes) {
-      throw new Error("Media file exceeds the 100 MB site limit.");
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      throw new MediaTooLargeError(`Media exceeds the ${maxBytes}-byte import limit.`);
     }
     const responseType = response.headers.get("content-type")?.split(";")[0].trim();
-    const type = expectedType || supportedVideoType(responseType, filename || url.pathname);
-    if (!type) throw new Error("Media is not an accepted video format.");
+    const type = expectedType || typeResolver(responseType, filename || url.pathname);
+    if (!type) throw new Error("Media is not an accepted format.");
     if (responseType && responseType !== "application/octet-stream"
-        && supportedVideoType(responseType, filename || url.pathname) !== type) {
-      throw new Error("Media content type does not match the video file.");
+        && typeResolver(responseType, filename || url.pathname) !== type) {
+      throw new Error("Media content type does not match the file.");
     }
 
     const chunks = [];
     let bytes = 0;
     for await (const chunk of response.body) {
       bytes += chunk.byteLength;
-      if (bytes > maxUploadBytes) throw new Error("Media file exceeds the 100 MB site limit.");
+      if (bytes > maxBytes) {
+        throw new MediaTooLargeError(`Media exceeds the ${maxBytes}-byte import limit.`);
+      }
       chunks.push(Buffer.from(chunk));
     }
     return { buffer: Buffer.concat(chunks), contentType: type };
@@ -254,7 +263,7 @@ function queueMemberProfileSync(member) {
 async function saveClip(data) {
   if (data.file) data.file = await compressImportedVideo(data.file);
   if (data.file && data.file.buffer.byteLength > maxImportedVideoBytes) {
-    throw new Error("Media file exceeds the 5 MiB import limit after compression.");
+    throw new Error("Media file exceeds the 8 MiB import limit after compression.");
   }
   const result = await submitClip(data);
   if (result.duplicate) counts.duplicates += 1;
@@ -266,18 +275,32 @@ function attachmentName(attachment) {
 }
 
 async function processMessage(message, category) {
+  const isImageChannel = imageOnlyChannelIds.has(message.channelId);
   for (const sourceMessage of getImportSourceMessages(message)) {
     let importedVideoAttachment = false;
     for (const attachment of sourceMessage.attachments.values()) {
       const filename = attachmentName(attachment);
-      const contentType = supportedVideoType(attachment.contentType, filename);
+      const contentType = isImageChannel
+        ? supportedImageType(attachment.contentType, filename)
+        : supportedVideoType(attachment.contentType, filename);
       if (!contentType) {
         counts.skipped += 1;
         continue;
       }
 
       try {
-        const file = await downloadVideo(attachment.url, "discord", contentType, filename);
+        if (isImageChannel && attachment.size > maxImportedImageBytes) {
+          counts.skipped += 1;
+          console.warn(`Pomijam obraz ${filename}: przekracza limit 1 MiB.`);
+          continue;
+        }
+        const file = await downloadMedia(
+          attachment.url,
+          "discord",
+          contentType,
+          filename,
+          isImageChannel ? { maxBytes: maxImportedImageBytes, typeResolver: supportedImageType } : undefined,
+        );
         await saveClip({
           category,
           caption: captionFromMessage(sourceMessage, path.parse(filename).name || "Klip z Discorda"),
@@ -286,10 +309,17 @@ async function processMessage(message, category) {
         });
         importedVideoAttachment = true;
       } catch (error) {
+        if (isImageChannel && error instanceof MediaTooLargeError) {
+          counts.skipped += 1;
+          console.warn(`Pomijam obraz ${filename}: przekracza limit 1 MiB.`);
+          continue;
+        }
         counts.failed += 1;
         console.error(`Nie udało się zaimportować załącznika ${attachment.id}: ${error.message}`);
       }
     }
+
+    if (isImageChannel) continue;
 
     const medalUrls = getMedalUrls(sourceMessage);
     if (importedVideoAttachment) {
@@ -311,7 +341,7 @@ async function processMessage(message, category) {
       let notFound = false;
       if (directType) {
         try {
-          file = await downloadVideo(sourceUrl.toString(), "medal", directType);
+          file = await downloadMedia(sourceUrl.toString(), "medal", directType);
         } catch (error) {
           if (error instanceof MediaNotFoundError) notFound = true;
           else console.warn(`Bezpośredni plik Medal jest niedostępny; sprawdzam stronę klipu: ${error.message}`);
@@ -320,7 +350,7 @@ async function processMessage(message, category) {
       if (!file && !notFound) {
         try {
           const mediaUrl = await getMedalPageVideoUrl(sourceUrl.toString());
-          file = await downloadVideo(mediaUrl, "medal");
+          file = await downloadMedia(mediaUrl, "medal");
         } catch (error) {
           if (error instanceof MediaNotFoundError) notFound = true;
           else console.warn(`Nie udało się pobrać wideo Medal; zapisuję link: ${error.message}`);

@@ -35,6 +35,9 @@ const allowedMediaTypes = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/bmp",
 ]);
 
 const upload = multer({
@@ -47,7 +50,7 @@ const upload = multer({
     if (allowedMediaTypes.has(file.mimetype)) {
       callback(null, true);
     } else {
-      callback(new ValidationError("Wybierz plik MP4, WebM, MOV, JPG, PNG lub WebP."));
+      callback(new ValidationError("Wybierz plik MP4, WebM, MOV, JPG, PNG, WebP, GIF, AVIF lub BMP."));
     }
   },
 });
