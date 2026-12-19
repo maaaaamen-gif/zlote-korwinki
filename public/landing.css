@@ -120,7 +120,7 @@ body {
   color: var(--gold);
   filter: drop-shadow(0 0 16px rgba(243, 192, 90, .55));
 }
-.landing-mark svg { display: block; width: 100%; }
+.landing-mark img { display: block; width: 100%; height: auto; }
 
 .landing h1 {
   margin: 0 0 22px;

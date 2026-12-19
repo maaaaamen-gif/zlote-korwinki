@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: zlote-korwinki
+    name: zlotewroble
     runtime: node
     plan: free
     buildCommand: npm ci

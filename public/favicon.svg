@@ -1,5 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="14" fill="#0c1021"/>
-  <path d="M11 20l13 11 8-15 8 15 13-11-4 27H15z" fill="#f5c84b"/>
-  <path d="M16 51h32" stroke="#f5c84b" stroke-linecap="round" stroke-width="4"/>
+  <defs>
+    <linearGradient id="gold" x1="13" y1="13" x2="53" y2="53" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe39a"/>
+      <stop offset=".52" stop-color="#f3c05a"/>
+      <stop offset="1" stop-color="#d99a2e"/>
+    </linearGradient>
+  </defs>
+  <path d="m13 38-9-8 15 4c5-10 15-17 27-17 8 0 14 5 15 12l4 3-6 4c-3 11-13 18-25 18-9 0-17-4-21-11l-9 6 2-10z" fill="url(#gold)"/>
+  <path d="M19 38c6-8 15-12 26-12-3 7-10 12-21 14z" fill="#c98b24" opacity=".8"/>
+  <circle cx="49" cy="26" r="1.8" fill="#241506"/>
+  <path d="m27 51-2 5m12-5 1 5" fill="none" stroke="#d99a2e" stroke-linecap="round" stroke-width="2.5"/>
 </svg>

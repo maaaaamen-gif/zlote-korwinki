@@ -71,7 +71,7 @@ h1, h2, h3 {
   animation: brand-shine 7s linear infinite;
 }
 @keyframes brand-shine { to { background-position: -260% 0; } }
-.mark { width: 28px; height: 22px; filter: drop-shadow(0 0 10px rgba(243, 192, 90, .6)); flex: 0 0 auto; }
+.mark { width: 28px; height: 28px; filter: drop-shadow(0 0 10px rgba(243, 192, 90, .6)); flex: 0 0 auto; }
 .tabs { display: flex; gap: 4px; }
 .tab { position: relative; padding: 10px 16px; border: 0; border-radius: 99px; background: none; color: var(--muted); transition: color .2s ease, background-color .25s ease; }
 .tab::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 6px; height: 2px; border-radius: 2px;
