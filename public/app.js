@@ -495,7 +495,10 @@ async function saveSetting(setting, enabled, category) {
 function createAdminRow(clip) {
   const row = document.createElement("article");
   row.className = "admin-clip";
+  const preview = createThumb(clip);
+  preview.classList.add("admin-clip-preview");
   const info = document.createElement("div");
+  info.className = "admin-clip-info";
   const title = Object.assign(document.createElement("strong"), { textContent: clip.caption });
   const meta = Object.assign(document.createElement("p"), { textContent: `${clip.category} · ${clip.votes} głosów` });
   info.append(title, meta);
@@ -525,7 +528,7 @@ function createAdminRow(clip) {
   remove.addEventListener("click", () => window.confirm(`Usunąć klip „${clip.caption}” razem z głosami i plikiem?`)
     && manageClip(`/api/admin/clips/${encodeURIComponent(clip.id)}`, "Klip usunięty."));
   actions.append(assign, reset, remove);
-  row.append(info, actions);
+  row.append(preview, info, actions);
   return row;
 }
 

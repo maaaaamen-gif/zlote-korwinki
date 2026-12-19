@@ -418,7 +418,19 @@ app.get("/api/admin/clips", requireAdmin, async (request, response, next) => {
       { $sort: { createdAt: -1, _id: 1 } },
       { $skip: page * limit },
       { $limit: limit + 1 },
-      { $project: { name: 0, email: 0, videoUrl: 0, mediaType: 0, mediaId: 0, voteSummary: 0 } },
+      {
+        $project: {
+          _id: 1,
+          caption: 1,
+          category: 1,
+          votes: 1,
+          createdAt: 1,
+          contributorIds: 1,
+          videoUrl: 1,
+          mediaType: 1,
+          mediaId: 1,
+        },
+      },
     ]).toArray();
 
     const hasMore = rows.length > limit;
@@ -432,6 +444,9 @@ app.get("/api/admin/clips", requireAdmin, async (request, response, next) => {
         category: clip.category,
         votes: clip.votes,
         createdAt: clip.createdAt,
+        videoUrl: clip.videoUrl,
+        mediaType: clip.mediaType,
+        mediaUrl: clip.mediaId ? `/api/media/${clip.mediaId.toString()}` : null,
         contributors: (clip.contributorIds ?? [])
           .map((id) => userById.get(id))
           .filter(Boolean),

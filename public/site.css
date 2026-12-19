@@ -312,6 +312,9 @@ dialog::backdrop { background: rgba(2, 3, 5, .85); backdrop-filter: blur(6px); }
 .admin-setting, .admin-clip, .admin-voting-category { padding: 13px 0; border-top: 1px solid var(--line); }
 .admin-setting p, .admin-clip p { margin: 4px 0 0; color: var(--muted); }
 .admin-clip-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-clip-preview { flex: 0 0 160px; width: 160px; }
+.admin-clip-info { flex: 1 1 180px; min-width: 0; }
+.admin-clip-info strong { overflow-wrap: anywhere; }
 .admin-contributors { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; }
 .admin-contributors:hover { border-color: var(--gold); }
 .admin-contributors-avatars { display: inline-flex; padding-left: 4px; }
@@ -346,6 +349,7 @@ html[data-enter] .rise { animation: rise .7s var(--ease-out) both; animation-del
   .bar-in { height: auto; flex-direction: column; align-items: flex-start; padding: 10px 0 0; gap: 2px; }
   .tabs { width: 100%; justify-content: space-between; }
   .admin-clip, .admin-setting { flex-direction: column; align-items: flex-start; }
+  .admin-clip-preview { flex: 0 0 auto; width: min(320px, 100%); }
   .contributors-dialog-content { padding: 18px; }
   .contributors-user-list { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .aura::before, .aura::after, .aura i { filter: blur(60px); }
