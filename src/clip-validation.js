@@ -18,7 +18,6 @@ export const CATEGORIES = Object.freeze([
   "Pentakill",
   "Aura",
   "Moment dla rodziny",
-  "Legacy",
   "Antyartysta roku",
   "Artysta roku",
 ]);

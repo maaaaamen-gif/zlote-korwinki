@@ -1,4 +1,4 @@
-# Złote Korwinki
+# Złote Wróble
 
 Node.js/Express app hosted on Render. MongoDB Atlas stores submissions and votes; uploaded media is stored in MongoDB GridFS.
 

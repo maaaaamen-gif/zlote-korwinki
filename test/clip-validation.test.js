@@ -8,7 +8,7 @@ const validInput = {
   video_url: "",
 };
 
-test("includes all 22 contest categories", () => {
+test("includes all 21 contest categories", () => {
   assert.deepEqual(CATEGORIES, [
     "Niefart roku",
     "Fart roku",
@@ -29,7 +29,6 @@ test("includes all 22 contest categories", () => {
     "Pentakill",
     "Aura",
     "Moment dla rodziny",
-    "Legacy",
     "Antyartysta roku",
     "Artysta roku",
   ]);
