@@ -6,10 +6,12 @@ import {
   canonicalMedalUrl,
   captionFromMessage,
   createImportKey,
+  detectSupportedImageType,
   extractMedalVideoUrl,
   getImportSourceMessages,
   getMedalUrls,
   maxImportedImageBytes,
+  supportedImageExtension,
   supportedImageType,
   supportedVideoType,
 } from "../src/discord-import.js";
@@ -35,6 +37,18 @@ test("supports common image formats for image-only Discord channels", () => {
   assert.equal(supportedImageType("image/gif", "art.gif"), "image/gif");
   assert.equal(supportedImageType("image/svg+xml", "art.svg"), null);
   assert.equal(supportedImageType(null, "art.tiff"), null);
+});
+
+test("detects supported image formats from downloaded bytes", () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0x00]);
+  const webp = Buffer.from("RIFF0000WEBP", "ascii");
+
+  assert.equal(detectSupportedImageType(png), "image/png");
+  assert.equal(detectSupportedImageType(jpeg), "image/jpeg");
+  assert.equal(detectSupportedImageType(webp), "image/webp");
+  assert.equal(detectSupportedImageType(Buffer.from("not an image")), null);
+  assert.equal(supportedImageExtension("image/jpeg"), ".jpg");
 });
 
 test("maps the art-only Discord channels to their site categories", () => {

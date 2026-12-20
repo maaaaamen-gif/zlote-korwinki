@@ -9,10 +9,12 @@ import {
   canonicalMedalUrl,
   captionFromMessage,
   createImportKey,
+  detectSupportedImageType,
   extractMedalVideoUrl,
   getImportSourceMessages,
   getMedalUrls,
   maxImportedImageBytes,
+  supportedImageExtension,
   supportedImageType,
   supportedVideoType,
 } from "../src/discord-import.js";
@@ -68,6 +70,7 @@ function isAllowedHost(hostname, kind) {
 async function downloadMedia(urlString, kind, expectedType = null, filename = "", {
   maxBytes = maxUploadBytes,
   typeResolver = supportedVideoType,
+  detectType = null,
 } = {}) {
   let url = new URL(urlString);
   if (url.protocol !== "https:" || !isAllowedHost(url.hostname, kind)) {
@@ -97,7 +100,7 @@ async function downloadMedia(urlString, kind, expectedType = null, filename = ""
     const responseType = response.headers.get("content-type")?.split(";")[0].trim();
     const type = expectedType || typeResolver(responseType, filename || url.pathname);
     if (!type) throw new Error("Media is not an accepted format.");
-    if (responseType && responseType !== "application/octet-stream"
+    if (!detectType && responseType && responseType !== "application/octet-stream"
         && typeResolver(responseType, filename || url.pathname) !== type) {
       throw new Error("Media content type does not match the file.");
     }
@@ -111,7 +114,12 @@ async function downloadMedia(urlString, kind, expectedType = null, filename = ""
       }
       chunks.push(Buffer.from(chunk));
     }
-    return { buffer: Buffer.concat(chunks), contentType: type };
+    const buffer = Buffer.concat(chunks);
+    const detectedType = detectType?.(buffer);
+    if (detectType && !detectedType) {
+      throw new Error("Downloaded media is not a supported image format.");
+    }
+    return { buffer, contentType: detectedType ?? type };
   }
   throw new Error("Media download could not be completed.");
 }
@@ -299,13 +307,22 @@ async function processMessage(message, category) {
           "discord",
           contentType,
           filename,
-          isImageChannel ? { maxBytes: maxImportedImageBytes, typeResolver: supportedImageType } : undefined,
+          isImageChannel
+            ? {
+              maxBytes: maxImportedImageBytes,
+              typeResolver: supportedImageType,
+              detectType: detectSupportedImageType,
+            }
+            : undefined,
         );
+        const importFilename = isImageChannel
+          ? `${path.parse(filename).name}${supportedImageExtension(file.contentType)}`
+          : filename;
         await saveClip({
           category,
           caption: captionFromMessage(sourceMessage, path.parse(filename).name || "Klip z Discorda"),
           importKey: createImportKey(`discord:${message.channelId}:attachment:${attachment.id}`),
-          file: { ...file, filename },
+          file: { ...file, filename: importFilename },
         });
         importedVideoAttachment = true;
       } catch (error) {
