@@ -1,6 +1,6 @@
-# Złote Wróble
+# Złote Korwinki
 
-Node.js/Express app hosted on Render. MongoDB Atlas stores submissions and votes; uploaded media is stored in MongoDB GridFS.
+Node.js/Express app deployable on Render or Vercel. MongoDB Atlas stores clips, votes and imported Discord users; uploaded media is stored in MongoDB GridFS.
 
 ## Deploy on Render
 
@@ -12,15 +12,24 @@ Node.js/Express app hosted on Render. MongoDB Atlas stores submissions and votes
 6. Generate a session-signing secret with `openssl rand -base64 48` and set it as `ADMIN_SESSION_SECRET` in Render. Keep this secret private as well.
 7. Deploy and use the `onrender.com` URL shown for the service. This app's API and static site are served by the same Node.js service.
 
-The administrator signs in from the **Administracja** tab. The signed admin session is stored in a secure, HTTP-only cookie and expires after 12 hours. The admin can manage clip submissions, clear a clip's votes, and toggle submissions and voting per category (or enable/disable all categories at once). Voting starts disabled and can only be enabled after submissions are turned off; enabling submissions automatically turns voting off in every category. These settings and uploaded clips are stored in MongoDB.
+The administrator signs in from the **Admin** tab. The signed admin session is stored in a secure, HTTP-only cookie and expires after 12 hours. Admins can manage existing clips, clear clip votes, configure category voting, and select up to ten imported Discord users for the public “Raigbaiter roku” poll. The special poll accepts one anonymous vote per browser cookie; changing its nominee list starts a new poll version without deleting past votes.
 
 Voting is anonymous and does not require an account. The administrator must enable voting in the admin panel when it is time to start. A random, HTTP-only browser cookie prevents more than one vote per category from that browser; it is not tied to a name or email. Clearing browser data or switching devices can create a new anonymous voter, so this cannot guarantee one vote per human without identity verification.
 
-To clear the entire gallery, first disable submissions in the admin panel, then use **Usuń wszystkie klipy** and confirm the warning. This permanently deletes every clip, all votes, and all stored media files. Enable submissions again before running the Discord importer.
+The public clip-submission page has been removed. To permanently clear the gallery, the database must have submissions disabled before using **Usuń wszystkie klipy** in the admin panel; this deletes every clip, clip vote, and stored media file.
 
 The Atlas cluster must be running, and Atlas Network Access must allow the Render service to connect. For a hobby project, an Atlas IP access-list entry of `0.0.0.0/0` can be used if Render's outbound addresses cannot be restricted; use a dedicated database user with a strong password and access limited to this application's database.
 
 Render Free web services spin down after inactivity and have an ephemeral local filesystem. The app stores uploaded media in MongoDB GridFS rather than relying on local disk.
+
+## Deploy on Vercel
+
+1. Import this repository into Vercel and deploy it as a Node.js project. Static files are in `public/`; API functions are in `api/`.
+2. Set `MONGODB_URI`, `MONGODB_DB`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `ADMIN_SESSION_SECRET` in the Vercel project. Use the same Atlas database name and URI as the existing deployment to keep its clips, votes, and imported users.
+3. Set `DISCORD_IMPORT_TOKEN` if the Discord importer will sync members to this deployment, and set `TRUST_PROXY` to `1`.
+4. Deploy and set the importer's `IMPORT_API_URL` to the Vercel deployment origin.
+
+The app's existing media remains in MongoDB GridFS and is streamed by the API. Moving the site to Vercel does not remove media bandwidth usage; media delivery is then counted by the new host. For sustained video traffic, move media to an object-storage/CDN service. The media endpoint supports HTTP byte ranges to avoid downloading an entire video when only part is played.
 
 ## Import clips from Discord
 

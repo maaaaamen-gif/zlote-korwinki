@@ -1,7 +1,8 @@
 const $ = (s) => document.querySelector(s);
 const PAGE_SIZE = 20;
 const MAX_CLIP_CONTRIBUTORS = 10;
-const TABS = { zglos: "submit", galeria: "gallery", admin: "admin" };
+const MAX_RAIGBAITER_NOMINEES = 10;
+const TABS = { galeria: "gallery", zwyciezcy: "winners", raigbaiter: "raigbaiter", admin: "admin" };
 const state = {
   categories: [],
   settings: null,
@@ -13,11 +14,14 @@ const state = {
   adminMore: false,
   saving: false,
   deletingAll: false,
-  tab: "submit",
+  tab: "gallery",
   discordUsers: [],
   discordUsersError: null,
   contributorClip: null,
   selectedContributorIds: new Set(),
+  poll: null,
+  selectedNomineeId: null,
+  selectedRaigbaiterIds: new Set(),
 };
 
 function toast(message, type = "") {
@@ -56,8 +60,7 @@ function youtubeId(url) {
 /* ---------- Nawigacja ---------- */
 function showTab(tab, push = true) {
   state.tab = tab;
-  document.body.classList.toggle("tab-submit", tab === "submit");
-  for (const name of ["submit", "gallery", "admin"]) {
+  for (const name of ["gallery", "winners", "raigbaiter", "admin"]) {
     $(`#section-${name}`).classList.toggle("hidden", name !== tab);
     const button = $(`#btn-tab-${name}`);
     if (name === tab) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
@@ -66,144 +69,34 @@ function showTab(tab, push = true) {
   if (push && location.hash !== `#${slug}`) history.pushState(null, "", `#${slug}`);
   window.scrollTo({ top: 0 });
   if (tab === "gallery") refreshSettings().then(() => loadClips(true));
+  else if (tab === "winners") loadWinners();
+  else if (tab === "raigbaiter") loadRaigbaiterPoll();
   else if (tab === "admin") loadAdminSession();
-  else refreshSettings();
 }
 for (const [slug, tab] of Object.entries(TABS)) {
   $(`#btn-tab-${tab}`).addEventListener("click", () => showTab(tab));
 }
-window.addEventListener("popstate", () => showTab(TABS[location.hash.slice(1)] ?? "submit", false));
-$("#btn-go-gallery").addEventListener("click", () => showTab("gallery"));
-$("#btn-empty-submit").addEventListener("click", () => showTab("submit"));
+window.addEventListener("popstate", () => showTab(TABS[location.hash.slice(1)] ?? "gallery", false));
 
 /* ---------- Ustawienia i etap konkursu ---------- */
 async function refreshSettings() {
-  try { state.settings = await api("/api/site-settings"); } catch { state.settings = null; }
+  try {
+    state.settings = await api("/api/site-settings");
+  } catch (error) {
+    state.settings = null;
+    toast(`Nie udało się pobrać ustawień: ${error.message}`, "err");
+  }
   applySettings();
 }
 
 function applySettings() {
   const s = state.settings;
-  const uploads = s?.uploadsEnabled === true;
   const voting = s?.votingCategories?.length ?? 0;
-  $("#clip-form-fields").disabled = !uploads;
-  $('#phase [data-step="submit"]').classList.toggle("on", uploads);
-  $('#phase [data-step="vote"]').classList.toggle("on", !uploads && voting > 0);
   $("#btn-tab-gallery").textContent = voting ? "Głosowanie i galeria" : "Galeria";
   $("#gallery-subtitle").textContent = voting
     ? `Głosowanie trwa w ${voting} z ${state.categories.length} kategorii. Wybierz kategorię i wskaż najlepszy klip.`
     : "Zobacz zgłoszone klipy. Głosowanie jeszcze się nie zaczęło.";
-  const status = $("#submission-status");
-  status.textContent = !s
-    ? "Nie udało się pobrać ustawień konkursu. Odśwież stronę."
-    : "Zgłoszenia są zamknięte. Obejrzyj klipy w galerii.";
-  status.classList.toggle("hidden", uploads);
 }
-
-/* ---------- Formularz zgłoszenia ---------- */
-const form = $("#clip-form");
-const fileInput = $("#media");
-
-function setSource(source) {
-  const file = source === "file";
-  $("#pane-file").classList.toggle("hidden", !file);
-  $("#pane-link").classList.toggle("hidden", file);
-  for (const [id, on] of [["#src-file", file], ["#src-link", !file]]) {
-    $(id).classList.toggle("on", on);
-    $(id).setAttribute("aria-pressed", String(on));
-  }
-  if (file) $("#video_url").value = ""; else clearFile();
-}
-$("#src-file").addEventListener("click", () => setSource("file"));
-$("#src-link").addEventListener("click", () => setSource("link"));
-
-function clearFile() {
-  fileInput.value = "";
-  $("#drop-preview").replaceChildren();
-  $("#drop-preview").classList.add("hidden");
-  $("#drop-text").classList.remove("hidden");
-}
-
-function previewFile() {
-  const file = fileInput.files[0];
-  if (!file) return clearFile();
-  const preview = $("#drop-preview");
-  const url = URL.createObjectURL(file);
-  const media = document.createElement(file.type.startsWith("video/") ? "video" : "img");
-  media.src = url;
-  if (media instanceof HTMLVideoElement) media.muted = true;
-  media.addEventListener("load", () => URL.revokeObjectURL(url), { once: true });
-  const info = document.createElement("span");
-  info.textContent = `${file.name} · ${(file.size / 1048576).toFixed(1)} MB`;
-  preview.replaceChildren(media, info);
-  preview.classList.remove("hidden");
-  $("#drop-text").classList.add("hidden");
-}
-fileInput.addEventListener("change", previewFile);
-for (const type of ["dragenter", "dragover"]) $("#drop").addEventListener(type, () => $("#drop").classList.add("over"));
-for (const type of ["dragleave", "drop"]) $("#drop").addEventListener(type, () => $("#drop").classList.remove("over"));
-
-$("#caption").addEventListener("input", (event) => { $("#caption-count").textContent = `${event.target.value.length}/120`; });
-
-function showFormError(message) {
-  $("#form-error").textContent = message;
-  $("#form-error").classList.remove("hidden");
-}
-
-function upload(body) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/clips");
-    xhr.responseType = "json";
-    xhr.upload.onprogress = (event) => {
-      if (!event.lengthComputable) return;
-      const percent = Math.round((event.loaded / event.total) * 100);
-      $("#progress-bar").style.width = `${percent}%`;
-      $("#progress").setAttribute("aria-valuenow", String(percent));
-    };
-    xhr.onload = () => (xhr.status < 300
-      ? resolve(xhr.response)
-      : reject(Object.assign(new Error(xhr.response?.error || "Nie udało się wysłać klipu."), { status: xhr.status })));
-    xhr.onerror = () => reject(new Error("Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie."));
-    xhr.send(body);
-  });
-}
-
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  $("#form-error").classList.add("hidden");
-  const hasFile = Boolean(fileInput.files[0]);
-  const hasLink = Boolean($("#video_url").value.trim());
-  if (!$("#caption").value.trim()) return showFormError("Wpisz tytuł klipu.");
-  if (!$("#gallery_category").value) return showFormError("Wybierz kategorię.");
-  if (hasFile === hasLink) return showFormError("Dodaj plik albo wklej link do klipu.");
-
-  const button = $("#btn-submit-clip");
-  button.disabled = true;
-  $("#progress-bar").style.width = "0";
-  $("#progress").classList.toggle("hidden", !hasFile);
-  try {
-    await upload(new FormData(form));
-    $("#submit-form-area").classList.add("hidden");
-    $("#submit-success-area").classList.remove("hidden");
-    toast("Klip został wysłany.", "ok");
-  } catch (error) {
-    showFormError(error.message);
-    if (error.status === 403) await refreshSettings();
-  } finally {
-    $("#progress").classList.add("hidden");
-    button.disabled = false;
-  }
-});
-
-$("#btn-submit-another").addEventListener("click", () => {
-  form.reset();
-  clearFile();
-  setSource("file");
-  $("#caption-count").textContent = "0/120";
-  $("#submit-success-area").classList.add("hidden");
-  $("#submit-form-area").classList.remove("hidden");
-});
 
 /* ---------- Galeria ---------- */
 function openLightbox(clip) {
@@ -413,6 +306,123 @@ new IntersectionObserver((entries) => {
   if (entries[0].isIntersecting && state.tab === "gallery" && state.page > 0) loadClips();
 }, { rootMargin: "400px" }).observe($("#gallery-sentinel"));
 
+function createWinnerCard(category, clip) {
+  const card = document.createElement("article");
+  card.className = "winner-card";
+  const heading = Object.assign(document.createElement("h3"), { textContent: category });
+  card.append(heading);
+  if (!clip) {
+    card.classList.add("winner-empty");
+    card.append(Object.assign(document.createElement("p"), { textContent: "Brak głosów w tej kategorii." }));
+    return card;
+  }
+  card.append(createThumb(clip));
+  const title = Object.assign(document.createElement("h4"), { textContent: clip.caption });
+  const count = Object.assign(document.createElement("p"), {
+    className: "winner-votes",
+    textContent: `${clip.votes} ${clip.votes === 1 ? "głos" : "głosów"}`,
+  });
+  card.append(title, count);
+  return card;
+}
+
+async function loadWinners() {
+  const grid = $("#winners-grid");
+  $("#winners-error").classList.add("hidden");
+  $("#winners-empty").classList.add("hidden");
+  grid.replaceChildren();
+  try {
+    const result = await api("/api/winners");
+    const hasWinners = result.winners.some(({ clip }) => clip);
+    grid.replaceChildren(...result.winners.map(({ category, clip }) => createWinnerCard(category, clip)));
+    $("#winners-empty").classList.toggle("hidden", hasWinners);
+  } catch (error) {
+    $("#winners-error").textContent = error.message;
+    $("#winners-error").classList.remove("hidden");
+  }
+}
+
+function renderRaigbaiterPoll() {
+  const options = $("#raigbaiter-options");
+  options.replaceChildren();
+  const poll = state.poll;
+  if (!poll) return;
+  $("#raigbaiter-title").textContent = poll.title;
+  $("#raigbaiter-description").textContent = poll.enabled
+    ? "Wybierz jedną osobę. Głosowanie jest anonimowe."
+    : "Głosowanie jest obecnie zamknięte.";
+  $("#raigbaiter-status").textContent = poll.enabled
+    ? poll.hasVoted ? "Twój anonimowy głos został już zapisany." : "Możesz oddać jeden głos z tej przeglądarki."
+    : "Administrator nie uruchomił jeszcze głosowania.";
+  $("#raigbaiter-status").classList.remove("hidden");
+  for (const nominee of poll.nominees) {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "raigbaiter-option";
+    option.setAttribute("aria-pressed", String(state.selectedNomineeId === nominee.id));
+    option.disabled = !poll.enabled || poll.hasVoted;
+    const avatar = Object.assign(document.createElement("img"), {
+      src: nominee.avatarUrl,
+      alt: "",
+      loading: "lazy",
+    });
+    const details = document.createElement("span");
+    details.className = "raigbaiter-option-details";
+    details.append(
+      Object.assign(document.createElement("strong"), { textContent: nominee.displayName }),
+      Object.assign(document.createElement("small"), { textContent: `${nominee.votes} ${nominee.votes === 1 ? "głos" : "głosów"}` }),
+    );
+    const check = Object.assign(document.createElement("span"), {
+      className: "raigbaiter-check",
+      textContent: state.selectedNomineeId === nominee.id || poll.votedFor === nominee.id ? "✓" : "",
+    });
+    check.setAttribute("aria-hidden", "true");
+    option.append(avatar, details, check);
+    option.addEventListener("click", () => {
+      state.selectedNomineeId = nominee.id;
+      renderRaigbaiterPoll();
+    });
+    options.append(option);
+  }
+  const voteButton = $("#btn-raigbaiter-vote");
+  voteButton.classList.toggle("hidden", !poll.enabled || poll.hasVoted || poll.nominees.length === 0);
+  voteButton.disabled = !state.selectedNomineeId;
+}
+
+async function loadRaigbaiterPoll() {
+  $("#raigbaiter-error").classList.add("hidden");
+  try {
+    state.poll = await api("/api/raigbaiter");
+    state.selectedNomineeId = state.poll.votedFor ?? null;
+    renderRaigbaiterPoll();
+  } catch (error) {
+    state.poll = null;
+    $("#raigbaiter-options").replaceChildren();
+    $("#btn-raigbaiter-vote").classList.add("hidden");
+    $("#raigbaiter-error").textContent = error.message;
+    $("#raigbaiter-error").classList.remove("hidden");
+  }
+}
+
+$("#btn-raigbaiter-vote").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  if (!state.selectedNomineeId) return;
+  button.disabled = true;
+  try {
+    await api("/api/raigbaiter/vote", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nomineeId: state.selectedNomineeId }),
+    });
+    toast("Twój anonimowy głos został zapisany.", "ok");
+    await loadRaigbaiterPoll();
+  } catch (error) {
+    toast(error.message, "err");
+    if (error.status === 409) await loadRaigbaiterPoll();
+    else button.disabled = false;
+  }
+});
+
 /* ---------- Panel administratora ---------- */
 const showAdmin = (loggedIn) => {
   $("#admin-login-form").classList.toggle("hidden", loggedIn);
@@ -426,7 +436,7 @@ async function loadAdminSession() {
     applySettings();
     updateAdminControls();
     showAdmin(true);
-    await Promise.all([loadAdminClips(true), loadDiscordUsers()]);
+    await Promise.all([loadAdminClips(true), loadRaigbaiterAdmin()]);
   } catch {
     showAdmin(false);
   }
@@ -445,15 +455,96 @@ async function loadDiscordUsers() {
   }
 }
 
+async function loadRaigbaiterAdmin() {
+  try {
+    const poll = await api("/api/admin/raigbaiter");
+    state.discordUsers = poll.users;
+    state.discordUsersError = null;
+    state.selectedRaigbaiterIds = new Set(poll.nomineeIds);
+    $("#raigbaiter-admin-title").value = poll.title;
+    $("#raigbaiter-enabled").checked = poll.enabled;
+    renderRaigbaiterAdminUsers(poll.votes);
+  } catch (error) {
+    state.discordUsersError = error.message;
+    $("#raigbaiter-admin-error").textContent = error.message;
+    $("#raigbaiter-admin-error").classList.remove("hidden");
+  }
+}
+
+function renderRaigbaiterAdminUsers(votes = []) {
+  const query = $("#raigbaiter-search").value.trim().toLocaleLowerCase();
+  const users = state.discordUsers.filter((user) =>
+    `${user.displayName} ${user.username}`.toLocaleLowerCase().includes(query)
+  );
+  const list = $("#raigbaiter-admin-users");
+  const selectedCount = state.selectedRaigbaiterIds.size;
+  const note = state.discordUsers.length === 0
+    ? state.discordUsersError
+      ? `Nie udało się pobrać użytkowników: ${state.discordUsersError}`
+      : "Brak zaimportowanych użytkowników. Uruchom importera Discorda."
+    : `Wybrano ${selectedCount} z ${MAX_RAIGBAITER_NOMINEES} kandydatów.`
+      + (votes.length ? ` Aktualne głosy: ${votes.map(({ count }) => count).reduce((sum, count) => sum + count, 0)}.` : "");
+  $("#raigbaiter-admin-status").textContent = note;
+  list.replaceChildren(...users.map((user) => {
+    const selected = state.selectedRaigbaiterIds.has(user.id);
+    const option = Object.assign(document.createElement("button"), {
+      type: "button",
+      className: "raigbaiter-admin-option",
+    });
+    option.setAttribute("aria-pressed", String(selected));
+    const avatar = Object.assign(document.createElement("img"), {
+      src: user.avatarUrl,
+      alt: "",
+      loading: "lazy",
+    });
+    const name = Object.assign(document.createElement("span"), { textContent: user.displayName });
+    option.append(avatar, name);
+    option.addEventListener("click", () => {
+      if (selected) {
+        state.selectedRaigbaiterIds.delete(user.id);
+      } else if (state.selectedRaigbaiterIds.size >= MAX_RAIGBAITER_NOMINEES) {
+        toast(`Możesz wybrać maksymalnie ${MAX_RAIGBAITER_NOMINEES} kandydatów.`, "err");
+        return;
+      } else {
+        state.selectedRaigbaiterIds.add(user.id);
+      }
+      renderRaigbaiterAdminUsers(votes);
+    });
+    return option;
+  }));
+}
+
+async function saveRaigbaiterAdmin() {
+  const saveButton = $("#btn-save-raigbaiter");
+  saveButton.disabled = true;
+  $("#raigbaiter-admin-error").classList.add("hidden");
+  try {
+    await api("/api/admin/raigbaiter", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: $("#raigbaiter-admin-title").value,
+        enabled: $("#raigbaiter-enabled").checked,
+        nomineeIds: [...state.selectedRaigbaiterIds],
+      }),
+    });
+    toast("Ankieta została zapisana.", "ok");
+    await loadRaigbaiterAdmin();
+    if (state.tab === "raigbaiter") await loadRaigbaiterPoll();
+  } catch (error) {
+    $("#raigbaiter-admin-error").textContent = error.message;
+    $("#raigbaiter-admin-error").classList.remove("hidden");
+  } finally {
+    saveButton.disabled = false;
+  }
+}
+
 function updateAdminControls() {
   const uploads = state.settings?.uploadsEnabled === true;
   const enabled = state.settings?.votingCategories ?? [];
-  $("#admin-uploads-status").textContent = uploads ? "Włączone" : "Wyłączone";
   $("#admin-voting-status").textContent = uploads
-    ? "Aby uruchomić głosowanie, najpierw wyłącz przesyłanie klipów."
+    ? "Głosowanie na klipy jest zablokowane, gdy przesyłanie jest włączone."
     : `Włączone w ${enabled.length} z ${state.categories.length} kategorii.`;
-  $("#btn-toggle-uploads").textContent = uploads ? "Wyłącz przesyłanie" : "Włącz przesyłanie";
-  $("#btn-toggle-uploads").disabled = state.saving;
   $("#btn-delete-all-clips").disabled = state.saving || state.deletingAll || uploads;
   $("#btn-enable-all-voting").disabled = state.saving || uploads;
   $("#btn-disable-all-voting").disabled = state.saving || uploads || enabled.length === 0;
@@ -701,13 +792,14 @@ $("#admin-login-form").addEventListener("submit", async (event) => {
 $("#btn-admin-logout").addEventListener("click", async () => {
   try { await api("/api/admin/logout", { method: "POST" }); showAdmin(false); } catch (error) { toast(error.message, "err"); }
 });
-$("#btn-toggle-uploads").addEventListener("click", () => saveSetting("uploadsEnabled", !state.settings?.uploadsEnabled));
 $("#btn-enable-all-voting").addEventListener("click", () => saveSetting("votingAll", true));
 $("#btn-disable-all-voting").addEventListener("click", () => saveSetting("votingAll", false));
 $("#btn-delete-all-clips").addEventListener("click", deleteAllClips);
 $("#btn-clean-duplicate-medal-links").addEventListener("click", cleanupDuplicateMedalLinks);
 $("#btn-admin-previous").addEventListener("click", () => { if (state.adminPage > 0) { state.adminPage -= 1; loadAdminClips(); } });
 $("#btn-admin-next").addEventListener("click", () => { if (state.adminMore) { state.adminPage += 1; loadAdminClips(); } });
+$("#raigbaiter-search").addEventListener("input", () => renderRaigbaiterAdminUsers());
+$("#btn-save-raigbaiter").addEventListener("click", saveRaigbaiterAdmin);
 
 /* ---------- Żywe detale: iskry, paralaksa, przechył 3D ---------- */
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -749,27 +841,15 @@ function spawnSparks() {
   }
 }
 
-function initParallax() {
-  if (!finePointer || reduceMotion) return;
-  const cup = $("#cup-wrap");
-  const panel = document.querySelector("#section-submit .panel");
-  window.addEventListener("pointermove", (event) => {
-    const x = event.clientX / window.innerWidth - 0.5;
-    const y = event.clientY / window.innerHeight - 0.5;
-    if (cup) cup.style.transform = `rotateY(${x * 22}deg) rotateX(${-y * 18}deg)`;
-    if (panel && state.tab === "submit") panel.style.transform = `rotateY(${x * 3}deg) rotateX(${-y * 3}deg)`;
-  });
-}
-
 /* ---------- Start ---------- */
 (async function init() {
-  try { state.categories = (await api("/api/categories")).categories; } catch { toast("Nie udało się pobrać kategorii. Odśwież stronę.", "err"); }
-  for (const category of state.categories) {
-    $("#gallery_category").append(new Option(category, category));
+  try {
+    state.categories = (await api("/api/categories")).categories;
+  } catch (error) {
+    toast(`Nie udało się pobrać kategorii: ${error.message}`, "err");
   }
   renderChips();
   spawnSparks();
-  initParallax();
-  showTab(TABS[location.hash.slice(1)] ?? "submit", false);
+  showTab(TABS[location.hash.slice(1)] ?? "gallery", false);
   setTimeout(() => document.documentElement.removeAttribute("data-enter"), 1400);
 })();

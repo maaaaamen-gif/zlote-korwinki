@@ -71,7 +71,7 @@ h1, h2, h3 {
   animation: brand-shine 7s linear infinite;
 }
 @keyframes brand-shine { to { background-position: -260% 0; } }
-.mark { width: 28px; height: 28px; filter: drop-shadow(0 0 10px rgba(243, 192, 90, .6)); flex: 0 0 auto; }
+.mark { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; filter: drop-shadow(0 0 10px rgba(243, 192, 90, .6)); flex: 0 0 auto; }
 .tabs { display: flex; gap: 4px; }
 .tab { position: relative; padding: 10px 16px; border: 0; border-radius: 99px; background: none; color: var(--muted); transition: color .2s ease, background-color .25s ease; }
 .tab::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 6px; height: 2px; border-radius: 2px;
@@ -286,6 +286,30 @@ fieldset:disabled .field, fieldset:disabled .source-switch { opacity: .5; }
 .empty h3 { font-size: 1.6rem; margin-bottom: 8px; }
 .empty p { margin: 0 0 18px; color: var(--muted); }
 
+.winners-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 24px; }
+.winner-card { display: grid; gap: 12px; padding: 16px; border: 1px solid rgba(243, 192, 90, .28); border-radius: var(--r); background: var(--surface); }
+.winner-card > h3 { color: var(--gold-hi); font-size: 1.1rem; }
+.winner-card > h4 { margin: 0; font-size: 1rem; }
+.winner-card .clip-thumb { cursor: pointer; }
+.winner-votes { margin: 0; color: var(--muted); }
+.winner-empty { min-height: 120px; align-content: center; }
+.winner-empty p { margin: 0; color: var(--muted); }
+
+.raigbaiter-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.raigbaiter-option {
+  display: flex; align-items: center; gap: 14px; min-height: 86px; padding: 14px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink);
+  text-align: left; transition: border-color .2s ease, background-color .2s ease, transform .2s var(--ease-spring);
+}
+.raigbaiter-option:not(:disabled):hover { transform: translateY(-2px); border-color: var(--gold); }
+.raigbaiter-option[aria-pressed="true"] { border-color: var(--gold); background: rgba(243, 192, 90, .13); box-shadow: 0 0 18px rgba(243, 192, 90, .12); }
+.raigbaiter-option img { width: 52px; height: 52px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; }
+.raigbaiter-option-details { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.raigbaiter-option-details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.raigbaiter-option-details small { color: var(--muted); }
+.raigbaiter-check { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; color: var(--ok); }
+.raigbaiter-option[aria-pressed="true"] .raigbaiter-check { border-color: var(--ok); background: rgba(122, 240, 160, .12); }
+
 dialog {
   width: min(940px, 100% - 24px); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: #05070a;
   color: inherit; overflow: hidden; opacity: 0; transform: scale(.94) translateY(10px);
@@ -331,6 +355,16 @@ dialog::backdrop { background: rgba(2, 3, 5, .85); backdrop-filter: blur(6px); }
 .contributors-dialog-content > .row { justify-content: flex-end; }
 .admin-voting details { margin-bottom: 28px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .admin-voting summary { padding: 13px 0; color: var(--muted); cursor: pointer; }
+.admin-poll { display: grid; gap: 14px; margin: 26px 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.admin-poll h3 { font-size: 1.2rem; }
+.admin-poll .field { margin: 0; }
+.raigbaiter-admin-users { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; max-height: 320px; overflow-y: auto; }
+.raigbaiter-admin-option { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; }
+.raigbaiter-admin-option[aria-pressed="true"] { border-color: var(--gold); background: rgba(243, 192, 90, .12); }
+.raigbaiter-admin-option img { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
+.raigbaiter-admin-option span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poll-toggle { display: flex; align-items: center; gap: 10px; margin: 0; }
+.poll-toggle input { width: 18px; height: 18px; accent-color: var(--gold); }
 .danger { color: var(--bad); border-color: rgba(255, 122, 122, .45); }
 .foot { padding: 48px 0 8px; text-align: center; color: var(--muted); font-size: .85rem; }
 
@@ -347,7 +381,8 @@ html[data-enter] .rise { animation: rise .7s var(--ease-out) both; animation-del
 }
 @media (max-width: 640px) {
   .bar-in { height: auto; flex-direction: column; align-items: flex-start; padding: 10px 0 0; gap: 2px; }
-  .tabs { width: 100%; justify-content: space-between; }
+  .tabs { width: 100%; justify-content: flex-start; overflow-x: auto; }
+  .tab { flex: 0 0 auto; padding: 9px 11px; font-size: .9rem; }
   .admin-clip, .admin-setting { flex-direction: column; align-items: flex-start; }
   .admin-clip-preview { flex: 0 0 auto; width: min(320px, 100%); }
   .contributors-dialog-content { padding: 18px; }

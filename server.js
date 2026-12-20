@@ -25,6 +25,8 @@ import {
   publicDiscordUser,
 } from "./src/discord-users.js";
 import { findDuplicateMedalLinkIds } from "./src/clip-deduplication.js";
+import { normalizeRaigbaiterPollInput } from "./src/raigbaiter-poll.js";
+import { parseByteRange } from "./src/http-range.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const maxUploadBytes = 100 * 1024 * 1024;
@@ -58,6 +60,7 @@ const upload = multer({
 const app = express();
 app.disable("x-powered-by");
 if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
+else if (process.env.VERCEL === "1") app.set("trust proxy", 1);
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -114,8 +117,10 @@ let clips;
 let votes;
 let settings;
 let discordUsers;
+let raigbaiterVotes;
 let bucket;
 let mongoClient;
+let databasePromise;
 
 const defaultSiteSettings = Object.freeze({ uploadsEnabled: true, votingCategories: [] });
 
@@ -132,6 +137,24 @@ async function getSiteSettings() {
     votingCategories,
     votingEnabled: votingCategories.length > 0,
   };
+}
+
+async function getRaigbaiterSettings() {
+  const saved = await settings.findOne({ _id: "site" });
+  return {
+    title: saved?.raigbaiterTitle ?? "Raigbaiter roku",
+    enabled: saved?.raigbaiterEnabled === true,
+    nomineeIds: Array.isArray(saved?.raigbaiterNomineeIds) ? saved.raigbaiterNomineeIds : [],
+    version: Number.isInteger(saved?.raigbaiterPollVersion) ? saved.raigbaiterPollVersion : 1,
+  };
+}
+
+async function getRaigbaiterVoteCounts(version) {
+  const rows = await raigbaiterVotes.aggregate([
+    { $match: { pollVersion: version } },
+    { $group: { _id: "$nomineeId", votes: { $sum: 1 } } },
+  ]).toArray();
+  return new Map(rows.map((row) => [row._id, row.votes]));
 }
 
 function readCookie(request, name) {
@@ -292,10 +315,76 @@ async function removeTempFile(filePath) {
   }
 }
 
-app.get("/", (_request, response) => response.sendFile(path.join(__dirname, "landing.html")));
-app.get("/korwinki.html", (_request, response) => response.sendFile(path.join(__dirname, "index.html")));
+app.get("/", (_request, response) => response.sendFile(path.join(__dirname, "public", "index.html")));
 
 app.get("/api/categories", (_request, response) => response.json({ categories: CATEGORIES }));
+
+app.get("/api/winners", async (_request, response, next) => {
+  try {
+    const rows = await clips.aggregate([
+      {
+        $lookup: {
+          from: "clip_votes",
+          localField: "_id",
+          foreignField: "clipId",
+          pipeline: [{ $count: "count" }],
+          as: "voteSummary",
+        },
+      },
+      { $addFields: { votes: { $ifNull: [{ $arrayElemAt: ["$voteSummary.count", 0] }, 0] } } },
+      { $match: { votes: { $gt: 0 } } },
+      { $sort: { category: 1, votes: -1, createdAt: 1, _id: 1 } },
+      { $group: { _id: "$category", winner: { $first: "$$ROOT" } } },
+    ]).toArray();
+    const winnerByCategory = new Map(rows.map(({ _id, winner }) => [_id, winner]));
+    const winners = CATEGORIES.map((category) => ({
+      category,
+      clip: winnerByCategory.get(category) ?? null,
+    }));
+    const userIds = [...new Set(winners.flatMap(({ clip }) => clip?.contributorIds ?? []))];
+    const userById = await findDiscordUsersByIds(userIds);
+    return response.json({
+      winners: winners.map(({ category, clip }) => ({
+        category,
+        clip: clip ? publicClip(clip, new Set(), userById) : null,
+      })),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/raigbaiter", async (request, response, next) => {
+  try {
+    const poll = await getRaigbaiterSettings();
+    const users = poll.nomineeIds.length > 0
+      ? await discordUsers.find(
+        { _id: { $in: poll.nomineeIds } },
+        { projection: { username: 1, displayName: 1, avatarUrl: 1 } },
+      ).toArray()
+      : [];
+    const userById = new Map(users.map((user) => [user._id, publicDiscordUser(user)]));
+    const counts = await getRaigbaiterVoteCounts(poll.version);
+    const voterId = readVoterCookie(request);
+    const ownVote = voterId
+      ? await raigbaiterVotes.findOne({ voterId, pollVersion: poll.version }, { projection: { nomineeId: 1 } })
+      : null;
+    return response
+      .set("Cache-Control", "no-store")
+      .json({
+        title: poll.title,
+        enabled: poll.enabled,
+        nominees: poll.nomineeIds
+          .map((id) => userById.get(id))
+          .filter(Boolean)
+          .map((user) => ({ ...user, votes: counts.get(user.id) ?? 0 })),
+        hasVoted: Boolean(ownVote),
+        votedFor: ownVote?.nomineeId ?? null,
+      });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 app.get("/api/site-settings", async (_request, response, next) => {
   try {
@@ -394,6 +483,63 @@ app.get("/api/admin/discord-users", requireAdmin, async (_request, response, nex
       { projection: { username: 1, displayName: 1, avatarUrl: 1 } },
     ).sort({ displayName: 1, _id: 1 }).toArray();
     return response.json({ users: users.map(publicDiscordUser) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/admin/raigbaiter", requireAdmin, async (_request, response, next) => {
+  try {
+    const [poll, users] = await Promise.all([
+      getRaigbaiterSettings(),
+      discordUsers.find(
+        {},
+        { projection: { username: 1, displayName: 1, avatarUrl: 1 } },
+      ).sort({ displayName: 1, _id: 1 }).toArray(),
+    ]);
+    const counts = await getRaigbaiterVoteCounts(poll.version);
+    return response.json({
+      title: poll.title,
+      enabled: poll.enabled,
+      nomineeIds: poll.nomineeIds,
+      votes: poll.nomineeIds.map((id) => ({ nomineeId: id, count: counts.get(id) ?? 0 })),
+      users: users.map(publicDiscordUser),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.patch("/api/admin/raigbaiter", requireSameOrigin, requireAdmin, async (request, response, next) => {
+  try {
+    const pollInput = normalizeRaigbaiterPollInput(request.body);
+    const matchingUsers = pollInput.nomineeIds.length > 0
+      ? await discordUsers.find(
+        { _id: { $in: pollInput.nomineeIds } },
+        { projection: { _id: 1 } },
+      ).toArray()
+      : [];
+    if (matchingUsers.length !== pollInput.nomineeIds.length) {
+      return response.status(400).json({ error: "Kandydaci muszą pochodzić z zaimportowanej listy Discorda." });
+    }
+
+    const current = await getRaigbaiterSettings();
+    const nomineesChanged = current.nomineeIds.length !== pollInput.nomineeIds.length
+      || current.nomineeIds.some((id, index) => id !== pollInput.nomineeIds[index]);
+    const version = nomineesChanged ? current.version + 1 : current.version;
+    await settings.updateOne(
+      { _id: "site" },
+      {
+        $set: {
+          raigbaiterTitle: pollInput.title,
+          raigbaiterEnabled: pollInput.enabled,
+          raigbaiterNomineeIds: pollInput.nomineeIds,
+          raigbaiterPollVersion: version,
+        },
+      },
+      { upsert: true },
+    );
+    return response.json({ title: pollInput.title, enabled: pollInput.enabled, nomineeIds: pollInput.nomineeIds });
   } catch (error) {
     return next(error);
   }
@@ -818,14 +964,29 @@ app.get("/api/media/:id", async (request, response, next) => {
     const mediaId = new ObjectId(request.params.id);
     const [file] = await bucket.find({ _id: mediaId }).limit(1).toArray();
     if (!file) return response.status(404).json({ error: "Nie znaleziono pliku." });
-    response.set({
+    const rangeHeader = request.get("range");
+    const range = rangeHeader ? parseByteRange(rangeHeader, file.length) : null;
+    if (rangeHeader && !range) {
+      return response
+        .status(416)
+        .set({ "Content-Range": `bytes */${file.length}`, "Accept-Ranges": "bytes" })
+        .end();
+    }
+
+    const start = range?.start ?? 0;
+    const end = range?.end ?? file.length - 1;
+    response.status(range ? 206 : 200).set({
       "Content-Type": file.contentType || "application/octet-stream",
-      "Content-Length": String(file.length),
+      "Content-Length": String(end - start + 1),
       "Cache-Control": "public, max-age=3600",
       "X-Content-Type-Options": "nosniff",
       "Content-Disposition": "inline",
+      "Accept-Ranges": "bytes",
+      ...(range ? { "Content-Range": `bytes ${start}-${end}/${file.length}` } : {}),
     });
-    const stream = bucket.openDownloadStream(mediaId);
+    const stream = range
+      ? bucket.openDownloadStream(mediaId, { start, end: end + 1 })
+      : bucket.openDownloadStream(mediaId);
     stream.on("error", (error) => {
       if (response.headersSent) response.destroy(error);
       else next(error);
@@ -864,6 +1025,40 @@ app.post("/api/clips/:id/vote", voteLimiter, async (request, response, next) => 
   }
 });
 
+app.post("/api/raigbaiter/vote", voteLimiter, requireSameOrigin, async (request, response, next) => {
+  const { nomineeId } = request.body ?? {};
+  if (typeof nomineeId !== "string" || !/^\d{17,20}$/.test(nomineeId)) {
+    return response.status(400).json({ error: "Wybierz prawidłowego kandydata." });
+  }
+  try {
+    const poll = await getRaigbaiterSettings();
+    if (!poll.enabled) {
+      return response.status(403).json({ error: "Głosowanie jest obecnie zamknięte." });
+    }
+    if (!poll.nomineeIds.includes(nomineeId)) {
+      return response.status(400).json({ error: "Wybrany użytkownik nie jest kandydatem w tej ankiecie." });
+    }
+    const voterId = readVoterCookie(request) ?? getVoterId(request, response);
+    try {
+      await raigbaiterVotes.insertOne({
+        pollVersion: poll.version,
+        voterId,
+        nomineeId,
+        createdAt: new Date(),
+      });
+    } catch (error) {
+      if (error.code === 11000) {
+        return response.status(409).json({ error: "Z tej przeglądarki oddano już głos w tej ankiecie." });
+      }
+      throw error;
+    }
+    const counts = await getRaigbaiterVoteCounts(poll.version);
+    return response.json({ votes: counts.get(nomineeId) ?? 0 });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.use((request, response) => response.status(404).json({ error: "Nie znaleziono strony." }));
 
 app.use((error, _request, response, _next) => {
@@ -880,7 +1075,8 @@ app.use((error, _request, response, _next) => {
   return response.status(500).json({ error: "Wystąpił błąd serwera. Spróbuj ponownie później." });
 });
 
-async function start() {
+export async function connectToDatabase() {
+  if (databasePromise) return databasePromise;
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is required.");
   if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD) {
     throw new Error("ADMIN_USERNAME and ADMIN_PASSWORD are required.");
@@ -888,14 +1084,16 @@ async function start() {
   if (!process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_SESSION_SECRET.length < 32) {
     throw new Error("ADMIN_SESSION_SECRET must contain at least 32 characters.");
   }
-  mongoClient = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
-  try {
+
+  databasePromise = (async () => {
+    mongoClient = new MongoClient(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
     await mongoClient.connect();
     const database = mongoClient.db(process.env.MONGODB_DB || "zlote_korwinki");
     clips = database.collection("clips");
     votes = database.collection("clip_votes");
     settings = database.collection("site_settings");
     discordUsers = database.collection("discord_users");
+    raigbaiterVotes = database.collection("raigbaiter_votes");
     bucket = new GridFSBucket(database, { bucketName: "clip_media" });
     await Promise.all([
       clips.createIndex({ category: 1, createdAt: -1 }),
@@ -905,13 +1103,14 @@ async function start() {
       ),
       votes.createIndex({ clipId: 1, voterId: 1 }, { unique: true }),
       votes.createIndex({ clipId: 1 }),
+      raigbaiterVotes.createIndex({ pollVersion: 1, voterId: 1 }, { unique: true }),
       settings.updateOne(
         { _id: "site" },
         { $setOnInsert: defaultSiteSettings },
         { upsert: true },
       ),
     ]);
-    await migrateVotesToCategoryLimit();
+    if (process.env.VERCEL !== "1") await migrateVotesToCategoryLimit();
     await votes.createIndex({ voterId: 1, category: 1 }, { unique: true });
     const savedSettings = await settings.findOne({ _id: "site" });
     const uploadsEnabled = savedSettings?.uploadsEnabled !== false;
@@ -930,30 +1129,40 @@ async function start() {
         },
       },
     );
-
-    const port = Number(process.env.PORT || 3000);
-    const server = app.listen(port, () => console.log(`Clip site listening on port ${port}.`));
-    const close = () => {
-      server.close((error) => {
-        if (error) {
-          console.error("Could not close the clip site cleanly.", error);
-          process.exitCode = 1;
-        }
-        mongoClient.close().catch((closeError) => {
-          console.error("Could not close the MongoDB connection cleanly.", closeError);
-          process.exitCode = 1;
-        });
-      });
-    };
-    process.once("SIGINT", close);
-    process.once("SIGTERM", close);
-  } catch (error) {
-    await mongoClient.close();
+  })().catch(async (error) => {
+    databasePromise = null;
+    await mongoClient?.close();
+    mongoClient = null;
     throw error;
-  }
+  });
+  return databasePromise;
 }
 
-start().catch((error) => {
-  console.error("Could not start clip site.", error);
-  process.exitCode = 1;
-});
+async function start() {
+  await connectToDatabase();
+  const port = Number(process.env.PORT || 3000);
+  const server = app.listen(port, () => console.log(`Clip site listening on port ${port}.`));
+  const close = () => {
+    server.close((error) => {
+      if (error) {
+        console.error("Could not close the clip site cleanly.", error);
+        process.exitCode = 1;
+      }
+      mongoClient.close().catch((closeError) => {
+        console.error("Could not close the MongoDB connection cleanly.", closeError);
+        process.exitCode = 1;
+      });
+    });
+  };
+  process.once("SIGINT", close);
+  process.once("SIGTERM", close);
+}
+
+export { app };
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  start().catch((error) => {
+    console.error("Could not start clip site.", error);
+    process.exitCode = 1;
+  });
+}
