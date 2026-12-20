@@ -5,6 +5,7 @@ import {
   BEST_CLIP_CATEGORY,
   getFinalistIds,
   getNextVotingCategory,
+  groupFinalistsBySourceCategory,
   selectCategoryWinners,
 } from "../src/voting-flow.js";
 
@@ -42,4 +43,15 @@ test("finalists exclude the artist image categories and include tied winners", (
     { category: "Artysta roku", clips: [{ id: "image-a" }] },
     { category: "Antyartysta roku", clips: [{ id: "image-b" }] },
   ]), ["a", "b"]);
+});
+
+test("groups finalists by their original category for a vote reset", () => {
+  assert.deepEqual(groupFinalistsBySourceCategory([
+    { category: CATEGORIES[0], clips: [{ id: "a" }, { id: "b" }] },
+    { category: CATEGORIES[1], clips: [{ id: "c" }] },
+    { category: "Artysta roku", clips: [{ id: "image" }] },
+  ], ["a", "c", "image"]), [
+    { category: CATEGORIES[0], ids: ["a"] },
+    { category: CATEGORIES[1], ids: ["c"] },
+  ]);
 });

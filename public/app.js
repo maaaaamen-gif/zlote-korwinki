@@ -26,6 +26,12 @@ const state = {
   openTeamAwards: new Set(),
   raigbaiterAdminTotalVotes: 0,
   raigbaiterFinalized: false,
+  teamAwardIndex: 0,
+  revealedTeamAwards: new Set(),
+  winners: [],
+  winnerIndex: 0,
+  revealedWinnerCategories: new Set(),
+  winnerPresentationRequestId: 0,
 };
 
 function toast(message, type = "") {
@@ -237,21 +243,21 @@ function createClipCard(clip, rank) {
     vote.dataset.clipId = clip.id;
     const canVote = state.settings.nextVotingCategory === clip.category;
     vote.textContent = clip.hasVotedCategory
-      ? clip.hasVoted ? "Twój głos" : "Głos oddany"
+      ? clip.hasVoted ? "Twój głos" : "Zmień głos"
       : canVote ? "Głosuj" : state.settings.nextVotingCategory
         ? `Najpierw: ${state.settings.nextVotingCategory}`
         : "Głosowanie zakończone";
-    vote.disabled = clip.hasVotedCategory || !canVote;
+    vote.disabled = clip.hasVoted || (!clip.hasVotedCategory && !canVote);
     vote.addEventListener("click", async () => {
       vote.disabled = true;
       try {
         const result = await api(`/api/clips/${encodeURIComponent(clip.id)}/vote`, { method: "POST" });
         count.textContent = `${result.votes} ${result.votes === 1 ? "głos" : "głosów"}`;
         state.settings.nextVotingCategory = result.nextVotingCategory;
-        if (result.nextVotingCategory) state.filter = result.nextVotingCategory;
+        if (!clip.hasVotedCategory && result.nextVotingCategory) state.filter = result.nextVotingCategory;
         renderChips();
         applySettings();
-        toast("Twój głos został zapisany.", "ok");
+        toast(result.changed ? "Twój głos został zapisany." : "Twój głos pozostał bez zmian.", "ok");
         await loadClips(true);
       } catch (error) {
         toast(error.message, "err");
@@ -363,21 +369,100 @@ function createWinnerCard(category, clips) {
   return card;
 }
 
+function createWinnerReviewClip(clip) {
+  const card = document.createElement("article");
+  card.className = "winner-review-clip";
+  card.append(createThumb(clip));
+  const title = Object.assign(document.createElement("h3"), { textContent: clip.caption });
+  card.append(title);
+  const contributors = createContributorList(clip.contributors);
+  if (contributors) card.append(contributors);
+  return card;
+}
+
+async function renderWinnerPresentationCategory() {
+  const requestId = ++state.winnerPresentationRequestId;
+  const category = state.winners[state.winnerIndex];
+  if (!category) return;
+  const presentation = $("#winners-presentation");
+  const reviewClips = $("#winners-review-clips");
+  const revealedContent = $("#winners-revealed-content");
+  const revealButton = $("#btn-winners-reveal");
+  const isRevealed = state.revealedWinnerCategories.has(category.category);
+  $("#winners-progress").textContent = `Kategoria ${state.winnerIndex + 1} z ${state.winners.length}: ${category.category}`;
+  $("#btn-winners-previous").disabled = state.winnerIndex === 0;
+  $("#btn-winners-next").disabled = state.winnerIndex >= state.winners.length - 1 || !isRevealed;
+  revealButton.classList.toggle("hidden", isRevealed);
+  revealButton.disabled = true;
+  reviewClips.replaceChildren(...Array.from({ length: 4 }, () =>
+    Object.assign(document.createElement("div"), { className: "skeleton" })));
+  revealedContent.replaceChildren();
+  revealedContent.classList.add("hidden");
+  presentation.classList.remove("hidden");
+
+  try {
+    const result = await api(`/api/winners/category?${new URLSearchParams({ category: category.category })}`);
+    if (requestId !== state.winnerPresentationRequestId) return;
+    reviewClips.replaceChildren(...result.clips.map(createWinnerReviewClip));
+    revealButton.disabled = isRevealed;
+    if (isRevealed) {
+      revealedContent.append(createWinnerCard(category.category, category.clips));
+      revealedContent.classList.remove("hidden");
+    }
+  } catch (error) {
+    if (requestId !== state.winnerPresentationRequestId) return;
+    reviewClips.replaceChildren();
+    revealButton.disabled = true;
+    $("#winners-error").textContent = error.message;
+    $("#winners-error").classList.remove("hidden");
+  }
+}
+
 async function loadWinners() {
-  const grid = $("#winners-grid");
   $("#winners-error").classList.add("hidden");
   $("#winners-empty").classList.add("hidden");
-  grid.replaceChildren();
+  $("#winners-presentation").classList.add("hidden");
   try {
     const result = await api("/api/winners");
-    const hasWinners = result.winners.some(({ clips }) => clips.length > 0);
-    grid.replaceChildren(...result.winners.map(({ category, clips }) => createWinnerCard(category, clips)));
-    $("#winners-empty").classList.toggle("hidden", hasWinners);
+    if (!result.revealed) {
+      $("#winners-empty").textContent = result.finalized
+        ? "Wyniki są ukryte do czasu ich odkrycia przez administratora."
+        : "Głosowanie nie zostało jeszcze zamknięte.";
+      $("#winners-empty").classList.remove("hidden");
+      return;
+    }
+    state.winners = result.winners;
+    state.winnerIndex = Math.min(state.winnerIndex, Math.max(state.winners.length - 1, 0));
+    if (state.winners.length === 0) {
+      $("#winners-empty").textContent = "Nie ma kategorii do zaprezentowania.";
+      $("#winners-empty").classList.remove("hidden");
+      return;
+    }
+    await renderWinnerPresentationCategory();
   } catch (error) {
     $("#winners-error").textContent = error.message;
     $("#winners-error").classList.remove("hidden");
   }
 }
+
+$("#btn-winners-previous").addEventListener("click", () => {
+  if (state.winnerIndex === 0) return;
+  state.winnerIndex -= 1;
+  renderWinnerPresentationCategory();
+});
+$("#btn-winners-next").addEventListener("click", () => {
+  const category = state.winners[state.winnerIndex];
+  if (!category || !state.revealedWinnerCategories.has(category.category)
+      || state.winnerIndex >= state.winners.length - 1) return;
+  state.winnerIndex += 1;
+  renderWinnerPresentationCategory();
+});
+$("#btn-winners-reveal").addEventListener("click", () => {
+  const category = state.winners[state.winnerIndex];
+  if (!category || !window.confirm(`Czy obejrzeliście już wszystkie klipy z kategorii „${category.category}”?`)) return;
+  state.revealedWinnerCategories.add(category.category);
+  renderWinnerPresentationCategory();
+});
 
 function renderRaigbaiterPoll() {
   const container = $("#raigbaiter-awards");
@@ -395,11 +480,18 @@ function renderRaigbaiterPoll() {
       ? "17 kategorii jest dostępnych równocześnie. Oddaj po jednym anonimowym głosie w każdej; w „Parze roku” i „Duecie roku” wybierz dwie osoby."
       : "Głosowanie jest obecnie zamknięte.";
   $("#raigbaiter-status").textContent = poll.finalized
-    ? "Oto końcowe wyniki głosowania Ekipy."
+    ? poll.winnersRevealed
+      ? "Końcowe wyniki Ekipy są prezentowane po jednej kategorii naraz."
+      : "Głosowanie zakończone. Wyniki pozostają ukryte do czasu odkrycia przez administratora."
     : poll.enabled
-      ? "Głosy są anonimowe i ograniczone do jednego na kategorię w tej przeglądarce."
+      ? "Głos jest anonimowy. Możesz go zmienić w każdej kategorii aż do zamknięcia głosowania."
       : "Administrator nie uruchomił jeszcze głosowania.";
   $("#raigbaiter-status").classList.remove("hidden");
+  if (poll.finalized) {
+    if (!poll.winnersRevealed) return;
+    renderFinalizedTeamCarousel(poll);
+    return;
+  }
   const nomineesById = new Map(poll.nominees.map((nominee) => [nominee.id, nominee]));
   for (const award of poll.awards) {
     const card = document.createElement("details");
@@ -430,16 +522,18 @@ function renderRaigbaiterPoll() {
     if (!poll.finalized) {
       const options = document.createElement("div");
       options.className = "team-award-options";
+      const storedSelection = state.selectedAwardNominees.get(award.id);
+      const selectedIds = new Set(storedSelection ?? (award.hasVoted ? award.votedNomineeIds : []));
+      if (!storedSelection && award.hasVoted) {
+        state.selectedAwardNominees.set(award.id, new Set(selectedIds));
+      }
       for (const nominee of poll.nominees) {
-        const selected = award.hasVoted
-          ? award.votedNomineeIds.includes(nominee.id)
-          : state.selectedAwardNominees.get(award.id)?.has(nominee.id) ?? false;
-        if (selected) selectedIds.add(nominee.id);
+        const selected = selectedIds.has(nominee.id);
         const option = document.createElement("button");
         option.type = "button";
         option.className = "raigbaiter-option";
         option.setAttribute("aria-pressed", String(selected));
-        option.disabled = !poll.enabled || award.hasVoted;
+        option.disabled = !poll.enabled;
         const avatar = Object.assign(document.createElement("img"), {
           src: nominee.avatarUrl,
           alt: "",
@@ -511,14 +605,18 @@ function renderRaigbaiterPoll() {
         .join(" + ");
       card.append(Object.assign(document.createElement("p"), {
         className: "notice",
-        textContent: `Twój anonimowy głos: ${ownVote}.`,
+        textContent: `Twój anonimowy głos: ${ownVote}. Możesz go zmienić przed zamknięciem głosowania.`,
       }));
-    } else if (poll.enabled && !poll.finalized) {
+    }
+    if (poll.enabled && !poll.finalized) {
+      const currentVoteUnchanged = award.hasVoted
+        && selectedIds.size === award.votedNomineeIds.length
+        && award.votedNomineeIds.every((id) => selectedIds.has(id));
       const voteButton = Object.assign(document.createElement("button"), {
         type: "button",
         className: "btn-primary",
-        textContent: "Oddaj głos",
-        disabled: selectedIds.size !== award.selectionCount,
+        textContent: award.hasVoted ? "Zmień głos" : "Oddaj głos",
+        disabled: selectedIds.size !== award.selectionCount || currentVoteUnchanged,
       });
       voteButton.addEventListener("click", async () => {
         voteButton.disabled = true;
@@ -530,7 +628,7 @@ function renderRaigbaiterPoll() {
           });
           state.selectedAwardNominees.delete(award.id);
           state.openTeamAwards.add(award.id);
-          toast("Twój anonimowy głos został zapisany.", "ok");
+          toast(award.hasVoted ? "Twój głos został zmieniony." : "Twój anonimowy głos został zapisany.", "ok");
           await loadRaigbaiterPoll();
         } catch (error) {
           toast(error.message, "err");
@@ -542,6 +640,75 @@ function renderRaigbaiterPoll() {
     }
     container.append(card);
   }
+}
+
+function renderFinalizedTeamCarousel(poll) {
+  const award = poll.awards[state.teamAwardIndex];
+  if (!award) return;
+  const nomineesById = new Map(poll.nominees.map((nominee) => [nominee.id, nominee]));
+  const hasRevealed = state.revealedTeamAwards.has(award.id);
+  const card = document.createElement("article");
+  card.className = "team-award team-award-presentation";
+  card.append(Object.assign(document.createElement("p"), {
+    className: "winner-votes",
+    textContent: `Kategoria ${state.teamAwardIndex + 1} z ${poll.awards.length}`,
+  }));
+  card.append(Object.assign(document.createElement("h3"), { textContent: award.title }));
+  if (hasRevealed) {
+    if (award.winners.length === 0) {
+      card.append(Object.assign(document.createElement("p"), { textContent: "Nie oddano głosów — brak zwycięzcy." }));
+    } else {
+      const winners = document.createElement("ul");
+      winners.className = "team-award-results";
+      for (const winner of award.winners) {
+        const names = winner.nomineeIds
+          .map((id) => nomineesById.get(id)?.displayName ?? "Usunięty kandydat")
+          .join(" + ");
+        winners.append(Object.assign(document.createElement("li"), {
+          textContent: `${names} — ${winner.votes} ${winner.votes === 1 ? "głos" : "głosów"}${award.winners.length > 1 ? " · współzwycięzca" : " · zwycięzca"}`,
+        }));
+      }
+      card.append(winners);
+    }
+  } else {
+    card.append(Object.assign(document.createElement("p"), { textContent: "Wynik tej kategorii jest ukryty." }));
+  }
+
+  const controls = document.createElement("div");
+  controls.className = "row";
+  const previous = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "btn-secondary",
+    textContent: "Poprzednia kategoria",
+    disabled: state.teamAwardIndex === 0,
+  });
+  previous.addEventListener("click", () => {
+    state.teamAwardIndex -= 1;
+    renderRaigbaiterPoll();
+  });
+  const reveal = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "btn-primary",
+    textContent: "Odkryj zwycięzcę",
+    hidden: hasRevealed,
+  });
+  reveal.addEventListener("click", () => {
+    state.revealedTeamAwards.add(award.id);
+    renderRaigbaiterPoll();
+  });
+  const next = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: "btn-secondary",
+    textContent: "Następna kategoria",
+    disabled: !hasRevealed || state.teamAwardIndex >= poll.awards.length - 1,
+  });
+  next.addEventListener("click", () => {
+    state.teamAwardIndex += 1;
+    renderRaigbaiterPoll();
+  });
+  controls.append(previous, reveal, next);
+  card.append(controls);
+  $("#raigbaiter-awards").append(card);
 }
 
 async function loadRaigbaiterPoll() {
@@ -681,6 +848,7 @@ function updateAdminControls() {
   const uploads = state.settings?.uploadsEnabled === true;
   const enabled = state.settings?.votingCategories ?? [];
   const finalized = state.settings?.categoryVotingFinalized === true;
+  const winnersRevealed = state.settings?.winnersRevealed === true;
   $("#admin-uploads-status").textContent = uploads
     ? "Przesyłanie klipów jest włączone."
     : "Przesyłanie klipów jest wyłączone; istniejące klipy pozostają dostępne.";
@@ -700,6 +868,14 @@ function updateAdminControls() {
   $("#btn-enable-all-voting").disabled = state.saving || uploads || finalized;
   $("#btn-finalize-voting").disabled = state.saving || uploads || finalized
     || !enabled.some((category) => category !== BEST_CLIP_CATEGORY);
+  $("#admin-results-status").textContent = !finalized
+    ? "Najpierw zamknij głosowanie kategoriami. Potem możesz uruchomić prezentację, która pokazuje jedną kategorię naraz."
+    : winnersRevealed
+      ? "Prezentacja wyników jest dostępna publicznie; zwycięzcy są odkrywani kategoriami."
+      : "Zwycięzcy klipów i Ekipy są ukryci.";
+  $("#btn-reveal-winners").textContent = winnersRevealed ? "Zwycięzcy odkryci" : "Odkryj wszystkich zwycięzców";
+  $("#btn-reveal-winners").disabled = state.saving || !finalized || winnersRevealed;
+  $("#btn-reset-votes").disabled = state.saving || state.deletingAll;
   $("#admin-voting-categories").replaceChildren(...state.categories.map((category) => {
     const row = document.createElement("div");
     row.className = "admin-voting-category";
@@ -741,6 +917,60 @@ async function finalizeVoting() {
     state.saving = false;
     updateAdminControls();
   }
+}
+
+async function resetAllVotes() {
+  if (!window.confirm(
+    "Usunąć wszystkie głosy z kategorii klipów i Ekipy oraz ukryć zwycięzców? "
+    + "Finaliści zostaną przywróceni do swoich pierwotnych kategorii. Tej operacji nie można cofnąć."
+  )) return;
+  if (window.prompt('Aby potwierdzić, wpisz "RESETUJ WSZYSTKIE GŁOSY".') !== "RESETUJ WSZYSTKIE GŁOSY") return;
+
+  state.saving = true;
+  updateAdminControls();
+  $("#admin-settings-error").classList.add("hidden");
+  try {
+    const result = await api("/api/admin/reset-votes", { method: "POST" });
+    const [categories, settings] = await Promise.all([
+      api("/api/categories"),
+      api("/api/site-settings"),
+    ]);
+    state.settings = settings;
+    state.categories = categories.categories;
+    state.filter = state.categories[0] ?? "";
+    state.winners = [];
+    state.winnerIndex = 0;
+    state.revealedWinnerCategories.clear();
+    state.teamAwardIndex = 0;
+    state.revealedTeamAwards.clear();
+    state.selectedAwardNominees.clear();
+    renderChips();
+    applySettings();
+    await Promise.all([loadAdminClips(true), loadRaigbaiterAdmin()]);
+    if (state.tab === "winners") await loadWinners();
+    if (state.tab === "raigbaiter") await loadRaigbaiterPoll();
+    toast(
+      `Zresetowano ${result.deletedClipVotes} głosów klipów i ${result.deletedTeamVotes} głosów Ekipy; przywrócono ${result.restoredClips} finalistów.`,
+      "ok",
+    );
+  } catch (error) {
+    $("#admin-settings-error").textContent = error.message;
+    $("#admin-settings-error").classList.remove("hidden");
+  } finally {
+    state.saving = false;
+    updateAdminControls();
+  }
+}
+
+function revealAllWinners() {
+  if (!window.confirm(
+    "Udostępnić publicznie prezentację wszystkich zwycięzców? Będzie można odkrywać wyniki kategoriami, po obejrzeniu klipów."
+  )) return;
+  state.winnerIndex = 0;
+  state.revealedWinnerCategories.clear();
+  state.teamAwardIndex = 0;
+  state.revealedTeamAwards.clear();
+  saveSetting("revealWinners", true);
 }
 
 async function saveSetting(setting, enabled, category) {
@@ -1008,6 +1238,8 @@ $("#btn-admin-logout").addEventListener("click", async () => {
 $("#btn-toggle-uploads").addEventListener("click", toggleUploads);
 $("#btn-enable-all-voting").addEventListener("click", () => saveSetting("votingAll", true));
 $("#btn-finalize-voting").addEventListener("click", finalizeVoting);
+$("#btn-reveal-winners").addEventListener("click", revealAllWinners);
+$("#btn-reset-votes").addEventListener("click", resetAllVotes);
 $("#btn-delete-all-clips").addEventListener("click", deleteAllClips);
 $("#btn-clean-duplicate-medal-links").addEventListener("click", cleanupDuplicateMedalLinks);
 $("#btn-admin-previous").addEventListener("click", () => { if (state.adminPage > 0) { state.adminPage -= 1; loadAdminClips(); } });

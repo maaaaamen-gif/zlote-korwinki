@@ -37,6 +37,7 @@ import {
   BEST_CLIP_CATEGORY,
   getFinalistIds,
   getNextVotingCategory,
+  groupFinalistsBySourceCategory,
   selectCategoryWinners,
   VOTING_CATEGORY_ORDER,
 } from "./src/voting-flow.js";
@@ -135,7 +136,11 @@ let bucket;
 let mongoClient;
 let databasePromise;
 
-const defaultSiteSettings = Object.freeze({ uploadsEnabled: true, votingCategories: [] });
+const defaultSiteSettings = Object.freeze({
+  uploadsEnabled: true,
+  votingCategories: [],
+  winnersRevealed: false,
+});
 
 async function getSiteSettings() {
   const current = await settings.findOne({ _id: "site" });
@@ -153,6 +158,7 @@ async function getSiteSettings() {
     votingEnabled: votingCategories.length > 0,
     categoryVotingFinalized: finalized,
     finalistCount,
+    winnersRevealed: current?.winnersRevealed === true,
   };
 }
 
@@ -163,6 +169,7 @@ async function getRaigbaiterSettings() {
     title: "Ekipa",
     enabled: saved?.raigbaiterEnabled === true && !finalized,
     finalized,
+    winnersRevealed: saved?.winnersRevealed === true,
     nomineeIds: Array.isArray(saved?.raigbaiterNomineeIds) ? saved.raigbaiterNomineeIds : [],
     version: Number.isInteger(saved?.raigbaiterPollVersion) ? saved.raigbaiterPollVersion : 1,
   };
@@ -429,6 +436,7 @@ async function finalizeCategoryVoting() {
           bestClipFinalists: finalistIds,
           raigbaiterEnabled: false,
           raigbaiterFinalized: true,
+          winnersRevealed: false,
         },
       },
       { session },
@@ -454,10 +462,24 @@ app.get("/api/winners", async (_request, response, next) => {
   try {
     const savedSettings = await settings.findOne(
       { _id: "site" },
-      { projection: { categoryVotingFinalized: 1, categoryWinners: 1, bestClipFinalists: 1 } },
+      {
+        projection: {
+          categoryVotingFinalized: 1,
+          categoryWinners: 1,
+          bestClipFinalists: 1,
+          winnersRevealed: 1,
+        },
+      },
     );
+    const finalized = savedSettings?.categoryVotingFinalized === true;
+    if (!finalized || savedSettings?.winnersRevealed !== true) {
+      return response
+        .set("Cache-Control", "no-store")
+        .json({ finalized, revealed: false, winners: [] });
+    }
+
     let categoryWinners;
-    if (savedSettings?.categoryVotingFinalized === true && Array.isArray(savedSettings.categoryWinners)) {
+    if (Array.isArray(savedSettings.categoryWinners)) {
       categoryWinners = savedSettings.categoryWinners;
     } else {
       const voteRows = await votes.aggregate([
@@ -502,15 +524,101 @@ app.get("/api/winners", async (_request, response, next) => {
     const clipById = new Map(winnerClips.map((clip) => [clip._id.toString(), clip]));
     const userIds = [...new Set(winnerClips.flatMap((clip) => clip.contributorIds ?? []))];
     const userById = await findDiscordUsersByIds(userIds);
-    return response.json({
-      winners: categoryWinners.map(({ category, clips: winnersForCategory }) => ({
+    return response
+      .set("Cache-Control", "no-store")
+      .json({
+        finalized: true,
+        revealed: true,
+        winners: categoryWinners.map(({ category, clips: winnersForCategory }) => ({
+          category,
+          clips: winnersForCategory.flatMap(({ id, votes: voteCount }) => {
+            const clip = clipById.get(id);
+            return clip ? [publicClip({ ...clip, votes: voteCount }, new Set(), userById)] : [];
+          }),
+        })),
+      });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/winners/category", async (request, response, next) => {
+  try {
+    const category = typeof request.query.category === "string" ? request.query.category : "";
+    if (!CATEGORIES.includes(category) && category !== BEST_CLIP_CATEGORY) {
+      return response.status(400).json({ error: "Nieprawidłowa kategoria." });
+    }
+    const savedSettings = await settings.findOne(
+      { _id: "site" },
+      {
+        projection: {
+          categoryVotingFinalized: 1,
+          categoryWinners: 1,
+          bestClipFinalists: 1,
+          winnersRevealed: 1,
+        },
+      },
+    );
+    if (savedSettings?.categoryVotingFinalized !== true || savedSettings?.winnersRevealed !== true) {
+      return response.status(403).json({ error: "Zwycięzcy nie zostali jeszcze odkryci." });
+    }
+
+    let winnerRows = [];
+    let clipRows = [];
+    if (category === BEST_CLIP_CATEGORY) {
+      const finalistIds = Array.isArray(savedSettings.bestClipFinalists) ? savedSettings.bestClipFinalists : [];
+      clipRows = finalistIds.length
+        ? await clips.find({ _id: { $in: finalistIds } }).sort({ createdAt: -1, _id: 1 }).toArray()
+        : [];
+      const finalVoteRows = finalistIds.length
+        ? await votes.aggregate([
+          { $match: { category: BEST_CLIP_CATEGORY, clipId: { $in: finalistIds } } },
+          { $group: { _id: "$clipId", votes: { $sum: 1 } } },
+        ]).toArray()
+        : [];
+      winnerRows = selectCategoryWinners(
+        [BEST_CLIP_CATEGORY],
+        finalVoteRows.map((row) => ({ clipId: row._id, category: BEST_CLIP_CATEGORY, votes: row.votes })),
+        clipRows,
+      )[0].clips;
+    } else {
+      const categoryResult = Array.isArray(savedSettings.categoryWinners)
+        ? savedSettings.categoryWinners.find((result) => result.category === category)
+        : null;
+      winnerRows = categoryResult?.clips ?? [];
+      const winnerIds = new Set(winnerRows.map(({ id }) => id));
+      const movedWinnerIds = (savedSettings.bestClipFinalists ?? [])
+        .filter((id) => winnerIds.has(id.toString()));
+      const filter = movedWinnerIds.length
+        ? { $or: [{ category }, { _id: { $in: movedWinnerIds } }] }
+        : { category };
+      clipRows = await clips.find(filter).sort({ createdAt: -1, _id: 1 }).toArray();
+    }
+
+    const clipIds = clipRows.map((clip) => clip._id);
+    const voteRows = clipIds.length
+      ? await votes.aggregate([
+        { $match: { clipId: { $in: clipIds } } },
+        { $group: { _id: "$clipId", votes: { $sum: 1 } } },
+      ]).toArray()
+      : [];
+    const voteCountById = new Map(voteRows.map((row) => [row._id.toString(), row.votes]));
+    const winnerById = new Map(winnerRows.map(({ id, votes: count }) => [id, count]));
+    const winnerIds = new Set(winnerRows.map(({ id }) => id));
+    const userIds = [...new Set(clipRows.flatMap((clip) => clip.contributorIds ?? []))];
+    const userById = await findDiscordUsersByIds(userIds);
+    return response
+      .set("Cache-Control", "no-store")
+      .json({
         category,
-        clips: winnersForCategory.flatMap(({ id, votes: voteCount }) => {
-          const clip = clipById.get(id);
-          return clip ? [publicClip({ ...clip, votes: voteCount }, new Set(), userById)] : [];
-        }),
-      })),
-    });
+        clips: clipRows.map((clip) => ({
+          ...publicClip({
+            ...clip,
+            votes: winnerById.get(clip._id.toString()) ?? voteCountById.get(clip._id.toString()) ?? 0,
+          }, new Set(), userById),
+          isWinner: winnerIds.has(clip._id.toString()),
+        })),
+      });
   } catch (error) {
     return next(error);
   }
@@ -527,7 +635,10 @@ app.get("/api/raigbaiter", async (request, response, next) => {
       : [];
     const userById = new Map(users.map((user) => [user._id, publicDiscordUser(user)]));
     const results = await getRaigbaiterAwardResults(poll.version);
-    const winners = poll.finalized ? selectRaigbaiterAwardWinners(results) : null;
+    const showResults = !poll.finalized || poll.winnersRevealed;
+    const winners = poll.finalized && poll.winnersRevealed
+      ? selectRaigbaiterAwardWinners(results)
+      : null;
     const voterId = readVoterCookie(request);
     const ownVotes = voterId
       ? await raigbaiterVotes.find(
@@ -542,10 +653,11 @@ app.get("/api/raigbaiter", async (request, response, next) => {
         title: poll.title,
         enabled: poll.enabled,
         finalized: poll.finalized,
+        winnersRevealed: poll.winnersRevealed,
         nominees: poll.nomineeIds.map((id) => userById.get(id)).filter(Boolean),
         awards: RAIGBAITER_AWARDS.map((award) => ({
           ...award,
-          results: results.get(award.id) ?? [],
+          results: showResults ? results.get(award.id) ?? [] : [],
           winners: winners?.get(award.id) ?? [],
           hasVoted: ownVoteByAward.has(award.id),
           votedNomineeIds: ownVoteByAward.get(award.id) ?? [],
@@ -602,17 +714,29 @@ app.patch("/api/admin/settings", requireSameOrigin, requireAdmin, async (request
     const { setting, enabled, category } = request.body ?? {};
     const validBulkVotingChange = setting === "votingAll" && typeof enabled === "boolean";
     const validFinalizeVoting = setting === "finalizeVoting";
+    const validRevealWinners = setting === "revealWinners" && enabled === true;
     const validCategoryVotingChange = setting === "votingCategory"
       && VOTING_CATEGORY_ORDER.includes(category)
       && typeof enabled === "boolean";
     if ((!["uploadsEnabled"].includes(setting) || typeof enabled !== "boolean")
         && !validBulkVotingChange
         && !validFinalizeVoting
+        && !validRevealWinners
         && !validCategoryVotingChange) {
       return response.status(400).json({ error: "Nieprawidłowe ustawienie." });
     }
 
-    if (setting === "uploadsEnabled" && enabled) {
+    if (validRevealWinners) {
+      const result = await settings.updateOne(
+        { _id: "site", categoryVotingFinalized: true, raigbaiterFinalized: true },
+        { $set: { winnersRevealed: true } },
+      );
+      if (result.matchedCount === 0) {
+        return response.status(409).json({
+          error: "Najpierw zamknij głosowanie klipami i Ekipą.",
+        });
+      }
+    } else if (setting === "uploadsEnabled" && enabled) {
       if ((await getSiteSettings()).categoryVotingFinalized) {
         return response.status(409).json({
           error: "Głosowanie zostało już rozstrzygnięte. Nie można ponownie włączać zgłoszeń.",
@@ -695,6 +819,57 @@ app.patch("/api/admin/settings", requireSameOrigin, requireAdmin, async (request
     return response
       .set("Cache-Control", "no-store")
       .json({ settings: { ...siteSettings, nextVotingCategory: progress.nextVotingCategory } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/admin/reset-votes", requireSameOrigin, requireAdmin, async (_request, response, next) => {
+  try {
+    const result = await mongoClient.withSession((session) => session.withTransaction(async () => {
+      const current = await settings.findOne({ _id: "site" }, { session });
+      let restoredClips = 0;
+      for (const { category, ids } of groupFinalistsBySourceCategory(
+        current?.categoryWinners ?? [],
+        current?.bestClipFinalists ?? [],
+      )) {
+        const restored = await clips.updateMany(
+          { _id: { $in: ids.map((id) => new ObjectId(id)) }, category: BEST_CLIP_CATEGORY },
+          { $set: { category } },
+          { session },
+        );
+        restoredClips += restored.matchedCount;
+      }
+      const deletedClipVotes = await votes.deleteMany({}, { session });
+      const deletedTeamVotes = await raigbaiterVotes.deleteMany({}, { session });
+      const pollVersion = Number.isInteger(current?.raigbaiterPollVersion)
+        ? current.raigbaiterPollVersion + 1
+        : 2;
+      await settings.updateOne(
+        { _id: "site" },
+        {
+          $inc: { clipVoteWriteGuard: 1, raigbaiterVoteWriteGuard: 1 },
+          $set: {
+            votingCategories: [],
+            votingEnabled: false,
+            categoryVotingFinalized: false,
+            categoryWinners: [],
+            bestClipFinalists: [],
+            winnersRevealed: false,
+            raigbaiterEnabled: false,
+            raigbaiterFinalized: false,
+            raigbaiterPollVersion: pollVersion,
+          },
+        },
+        { session },
+      );
+      return {
+        deletedClipVotes: deletedClipVotes.deletedCount,
+        deletedTeamVotes: deletedTeamVotes.deletedCount,
+        restoredClips,
+      };
+    }));
+    return response.json({ ...result, settings: await getSiteSettings() });
   } catch (error) {
     return next(error);
   }
@@ -1270,7 +1445,8 @@ app.post("/api/clips/:id/vote", voteLimiter, async (request, response, next) => 
       return response.status(403).json({ error: "Głosowanie w tej kategorii jest obecnie wyłączone." });
     }
     const progress = await getVoterProgress(request, response, siteSettings);
-    if (progress.nextVotingCategory !== clip.category) {
+    const alreadyVotedInCategory = progress.voted.some((vote) => vote.category === clip.category);
+    if (progress.nextVotingCategory !== clip.category && !alreadyVotedInCategory) {
       return response.status(409).json({
         error: progress.nextVotingCategory
           ? `Najpierw oddaj głos w kategorii „${progress.nextVotingCategory}”.`
@@ -1278,24 +1454,65 @@ app.post("/api/clips/:id/vote", voteLimiter, async (request, response, next) => 
         nextVotingCategory: progress.nextVotingCategory,
       });
     }
+    let voteChanged;
     try {
-      await votes.insertOne({
-        clipId,
-        voterId: progress.voterId,
-        category: clip.category,
-        createdAt: new Date(),
-      });
+      voteChanged = await mongoClient.withSession((session) => session.withTransaction(async () => {
+        const activeSettings = await settings.updateOne(
+          {
+            _id: "site",
+            uploadsEnabled: false,
+            votingCategories: clip.category,
+            categoryVotingFinalized: clip.category === BEST_CLIP_CATEGORY ? true : { $ne: true },
+          },
+          { $inc: { clipVoteWriteGuard: 1 } },
+          { session },
+        );
+        if (activeSettings.matchedCount === 0) return null;
+        const currentVotes = await votes.find(
+          { voterId: progress.voterId },
+          { session, projection: { _id: 1, category: 1, clipId: 1 } },
+        ).toArray();
+        const existingVote = currentVotes.find((vote) => vote.category === clip.category);
+        if (existingVote) {
+          const changed = existingVote.clipId.toString() !== clipId.toString();
+          if (changed) {
+            await votes.updateOne(
+              { _id: existingVote._id },
+              { $set: { clipId, updatedAt: new Date() } },
+              { session },
+            );
+          }
+          return changed;
+        }
+        const nextVotingCategory = getNextVotingCategory(
+          progress.activeCategories,
+          new Set(currentVotes.map((vote) => vote.category)),
+        );
+        if (nextVotingCategory !== clip.category) return null;
+        await votes.insertOne({
+          clipId,
+          voterId: progress.voterId,
+          category: clip.category,
+          createdAt: new Date(),
+        }, { session });
+        return true;
+      }));
     } catch (error) {
       if (error.code === 11000) {
         return response.status(409).json({ error: "Z tej przeglądarki oddano już głos w tej kategorii." });
       }
       throw error;
     }
+    if (voteChanged === null) {
+      return response.status(409).json({ error: "Głosowanie w tej kategorii zostało zamknięte lub zmienione." });
+    }
     const count = await votes.countDocuments({ clipId, category: clip.category });
-    const votedCategories = new Set(progress.votedCategories).add(clip.category);
+    const latestSettings = await getSiteSettings();
+    const latestProgress = await getVoterProgress(request, response, latestSettings);
     return response.json({
       votes: count,
-      nextVotingCategory: getNextVotingCategory(progress.activeCategories, votedCategories),
+      changed: voteChanged,
+      nextVotingCategory: latestProgress.nextVotingCategory,
     });
   } catch (error) {
     return next(error);
@@ -1310,9 +1527,9 @@ app.post("/api/raigbaiter/vote", voteLimiter, requireSameOrigin, async (request,
     }
     const vote = normalizeRaigbaiterVoteInput(request.body, poll.nomineeIds);
     const voterId = readVoterCookie(request) ?? getVoterId(request, response);
-    let voteRecorded;
+    let voteResult;
     try {
-      voteRecorded = await mongoClient.withSession((session) => session.withTransaction(async () => {
+      voteResult = await mongoClient.withSession((session) => session.withTransaction(async () => {
         const activePoll = await settings.updateOne(
           {
             _id: "site",
@@ -1324,7 +1541,23 @@ app.post("/api/raigbaiter/vote", voteLimiter, requireSameOrigin, async (request,
           { $inc: { raigbaiterVoteWriteGuard: 1 } },
           { session },
         );
-        if (activePoll.matchedCount === 0) return false;
+        if (activePoll.matchedCount === 0) return null;
+        const existingVote = await raigbaiterVotes.findOne(
+          { pollVersion: poll.version, voterId, awardId: vote.awardId },
+          { session, projection: { _id: 1, nomineeIds: 1 } },
+        );
+        if (existingVote) {
+          const changed = existingVote.nomineeIds.length !== vote.nomineeIds.length
+            || existingVote.nomineeIds.some((id, index) => id !== vote.nomineeIds[index]);
+          if (changed) {
+            await raigbaiterVotes.updateOne(
+              { _id: existingVote._id },
+              { $set: { nomineeIds: vote.nomineeIds, updatedAt: new Date() } },
+              { session },
+            );
+          }
+          return { changed };
+        }
         await raigbaiterVotes.insertOne({
           pollVersion: poll.version,
           voterId,
@@ -1332,7 +1565,7 @@ app.post("/api/raigbaiter/vote", voteLimiter, requireSameOrigin, async (request,
           nomineeIds: vote.nomineeIds,
           createdAt: new Date(),
         }, { session });
-        return true;
+        return { changed: true };
       }));
     } catch (error) {
       if (error.code === 11000) {
@@ -1340,10 +1573,10 @@ app.post("/api/raigbaiter/vote", voteLimiter, requireSameOrigin, async (request,
       }
       throw error;
     }
-    if (!voteRecorded) {
+    if (!voteResult) {
       return response.status(409).json({ error: "Głosowanie zostało zamknięte lub zmienione." });
     }
-    return response.json({ success: true });
+    return response.json({ success: true, changed: voteResult.changed });
   } catch (error) {
     return next(error);
   }
@@ -1445,6 +1678,7 @@ export async function connectToDatabase() {
               votingCategories: [...CATEGORIES],
               votingEnabled: true,
               clipVotingLaunchConfigured: 1,
+              winnersRevealed: false,
               raigbaiterEnabled: validNomineeCount === MAX_RAIGBAITER_NOMINEES
                 && launchSettings.raigbaiterFinalized !== true,
             },

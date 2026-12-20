@@ -36,3 +36,19 @@ export function getFinalistIds(categoryWinners) {
     .filter(({ category }) => !IMAGE_AWARD_CATEGORIES.includes(category))
     .flatMap(({ clips }) => clips.map(({ id }) => id)))];
 }
+
+export function groupFinalistsBySourceCategory(categoryWinners, finalistIds) {
+  const finalistIdSet = new Set(finalistIds.map((id) => id.toString()));
+  const idsByCategory = new Map();
+  for (const { category, clips } of categoryWinners) {
+    if (!CATEGORIES.includes(category) || IMAGE_AWARD_CATEGORIES.includes(category)) continue;
+    for (const { id } of clips) {
+      const finalistId = id.toString();
+      if (!finalistIdSet.has(finalistId)) continue;
+      const ids = idsByCategory.get(category) ?? [];
+      ids.push(finalistId);
+      idsByCategory.set(category, ids);
+    }
+  }
+  return [...idsByCategory].map(([category, ids]) => ({ category, ids }));
+}

@@ -59,11 +59,20 @@
     <section id="section-winners" class="view hidden">
       <div class="gal-head">
         <h2>Zwycięzcy</h2>
-        <p>Najpopularniejszy klip w każdej kategorii.</p>
+        <p>Obejrzyjcie klipy z jednej kategorii, a potem odkryjcie jej zwycięzcę.</p>
       </div>
       <p id="winners-error" class="error hidden" role="alert"></p>
-      <div id="winners-grid" class="winners-grid"></div>
-      <p id="winners-empty" class="notice hidden">Wyniki nie są jeszcze dostępne.</p>
+      <p id="winners-empty" class="notice hidden">Wyniki są ukryte do czasu ich odkrycia przez administratora.</p>
+      <div id="winners-presentation" class="winner-presentation hidden">
+        <p id="winners-progress" class="notice" role="status"></p>
+        <div id="winners-review-clips" class="gallery-grid"></div>
+        <div id="winners-revealed-content" class="hidden"></div>
+        <div class="row">
+          <button id="btn-winners-previous" type="button" class="btn-secondary">Poprzednia kategoria</button>
+          <button id="btn-winners-reveal" type="button" class="btn-primary">Odkryj zwycięzcę</button>
+          <button id="btn-winners-next" type="button" class="btn-secondary">Następna kategoria</button>
+        </div>
+      </div>
     </section>
 
     <section id="section-raigbaiter" class="view hidden">
@@ -106,6 +115,13 @@
             </div>
             <p id="admin-finalists-status" class="notice" role="status"></p>
             <details><summary>Ustawienia poszczególnych kategorii</summary><div id="admin-voting-categories"></div></details>
+          </div>
+          <div class="admin-setting">
+            <div><strong>Prezentacja wyników</strong><p id="admin-results-status"></p></div>
+            <div class="row">
+              <button id="btn-reveal-winners" type="button" class="btn-secondary">Odkryj wszystkich zwycięzców</button>
+              <button id="btn-reset-votes" type="button" class="btn-secondary danger">Resetuj wszystkie głosy i ukryj zwycięzców</button>
+            </div>
           </div>
           <div class="admin-poll">
             <h3>Głosowanie „Ekipa”</h3>
