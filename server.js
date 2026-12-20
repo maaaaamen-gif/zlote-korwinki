@@ -1159,6 +1159,7 @@ async function start() {
 }
 
 export { app };
+export default app;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   start().catch((error) => {
