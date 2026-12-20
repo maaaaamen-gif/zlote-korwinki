@@ -524,12 +524,12 @@ function renderRaigbaiterPoll() {
     summary.append(summaryTitle, summaryStatus);
     card.append(summary);
 
-    const selectedIds = new Set();
+    let selectedIds = new Set();
     if (!poll.finalized) {
       const options = document.createElement("div");
       options.className = "team-award-options";
       const storedSelection = state.selectedAwardNominees.get(award.id);
-      const selectedIds = new Set(storedSelection ?? (award.hasVoted ? award.votedNomineeIds : []));
+      selectedIds = new Set(storedSelection ?? (award.hasVoted ? award.votedNomineeIds : []));
       if (!storedSelection && award.hasVoted) {
         state.selectedAwardNominees.set(award.id, new Set(selectedIds));
       }
