@@ -231,45 +231,51 @@ function createClipCard(clip, rank) {
   const contributors = createContributorList(clip.contributors);
   if (contributors) content.append(contributors);
 
-  if (state.settings?.votingCategories?.includes(clip.category)) {
+  const canVoteInCategory = state.settings?.votingCategories?.includes(clip.category) === true;
+  const showVoteCount = state.settings?.winnersRevealed === true;
+  if (canVoteInCategory || showVoteCount) {
     const actions = document.createElement("div");
     actions.className = "clip-actions";
-    const count = document.createElement("span");
-    count.className = "votes";
-    count.textContent = `${clip.votes} ${clip.votes === 1 ? "głos" : "głosów"}`;
-    const vote = document.createElement("button");
-    vote.type = "button";
-    vote.className = `btn-secondary vote-button${clip.hasVoted ? " voted" : ""}`;
-    vote.dataset.clipId = clip.id;
-    const canVote = state.settings.nextVotingCategory === clip.category;
-    vote.textContent = clip.hasVotedCategory
-      ? clip.hasVoted ? "Twój głos" : "Zmień głos"
-      : canVote ? "Głosuj" : state.settings.nextVotingCategory
-        ? `Najpierw: ${state.settings.nextVotingCategory}`
-        : "Głosowanie zakończone";
-    vote.disabled = clip.hasVoted || (!clip.hasVotedCategory && !canVote);
-    vote.addEventListener("click", async () => {
-      vote.disabled = true;
-      try {
-        const result = await api(`/api/clips/${encodeURIComponent(clip.id)}/vote`, { method: "POST" });
-        count.textContent = `${result.votes} ${result.votes === 1 ? "głos" : "głosów"}`;
-        state.settings.nextVotingCategory = result.nextVotingCategory;
-        if (!clip.hasVotedCategory && result.nextVotingCategory) state.filter = result.nextVotingCategory;
-        renderChips();
-        applySettings();
-        toast(result.changed ? "Twój głos został zapisany." : "Twój głos pozostał bez zmian.", "ok");
-        await loadClips(true);
-      } catch (error) {
-        toast(error.message, "err");
-        if (error.status === 409) {
-          loadClips(true);
-        } else {
-          vote.disabled = false;
-          if (error.status === 403) { await refreshSettings(); loadClips(true); }
+    if (showVoteCount) {
+      const count = document.createElement("span");
+      count.className = "votes";
+      count.textContent = `${clip.votes} ${clip.votes === 1 ? "głos" : "głosów"}`;
+      actions.append(count);
+    }
+    if (canVoteInCategory) {
+      const vote = document.createElement("button");
+      vote.type = "button";
+      vote.className = `btn-secondary vote-button${clip.hasVoted ? " voted" : ""}`;
+      vote.dataset.clipId = clip.id;
+      const canVote = state.settings.nextVotingCategory === clip.category;
+      vote.textContent = clip.hasVotedCategory
+        ? clip.hasVoted ? "Twój głos" : "Zmień głos"
+        : canVote ? "Głosuj" : state.settings.nextVotingCategory
+          ? `Najpierw: ${state.settings.nextVotingCategory}`
+          : "Głosowanie zakończone";
+      vote.disabled = clip.hasVoted || (!clip.hasVotedCategory && !canVote);
+      vote.addEventListener("click", async () => {
+        vote.disabled = true;
+        try {
+          const result = await api(`/api/clips/${encodeURIComponent(clip.id)}/vote`, { method: "POST" });
+          state.settings.nextVotingCategory = result.nextVotingCategory;
+          if (!clip.hasVotedCategory && result.nextVotingCategory) state.filter = result.nextVotingCategory;
+          renderChips();
+          applySettings();
+          toast(result.changed ? "Twój głos został zapisany." : "Twój głos pozostał bez zmian.", "ok");
+          await loadClips(true);
+        } catch (error) {
+          toast(error.message, "err");
+          if (error.status === 409) {
+            loadClips(true);
+          } else {
+            vote.disabled = false;
+            if (error.status === 403) { await refreshSettings(); loadClips(true); }
+          }
         }
-      }
-    });
-    actions.append(count, vote);
+      });
+      actions.append(vote);
+    }
     content.append(actions);
   }
   card.append(content);
@@ -314,7 +320,7 @@ async function loadClips(reset = false) {
       applySettings();
     }
     if (reset) grid.replaceChildren();
-    const ranked = Boolean(state.filter) && state.settings?.votingCategories?.includes(state.filter);
+    const ranked = Boolean(state.filter) && state.settings?.winnersRevealed === true;
     result.clips.forEach((clip, index) => {
       const rank = ranked && state.page === 0 && index < 3 && clip.votes > 0 ? index + 1 : 0;
       const card = createClipCard(clip, rank);

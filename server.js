@@ -1210,14 +1210,14 @@ app.get("/api/clips", async (request, response, next) => {
         $addFields: {
           votes: {
             $cond: [
-              { $in: ["$category", siteSettings.votingCategories] },
+              siteSettings.winnersRevealed,
               { $ifNull: [{ $arrayElemAt: ["$voteSummary.count", 0] }, 0] },
               0,
             ],
           },
         },
       },
-      { $sort: siteSettings.votingEnabled ? { votes: -1, createdAt: -1, _id: 1 } : { createdAt: -1, _id: 1 } },
+      { $sort: siteSettings.winnersRevealed ? { votes: -1, createdAt: -1, _id: 1 } : { createdAt: -1, _id: 1 } },
       { $skip: page * limit },
       { $limit: limit + 1 },
       { $project: { voteSummary: 0, email: 0 } },
@@ -1510,7 +1510,7 @@ app.post("/api/clips/:id/vote", voteLimiter, async (request, response, next) => 
     const latestSettings = await getSiteSettings();
     const latestProgress = await getVoterProgress(request, response, latestSettings);
     return response.json({
-      votes: count,
+      votes: latestSettings.winnersRevealed ? count : 0,
       changed: voteChanged,
       nextVotingCategory: latestProgress.nextVotingCategory,
     });
