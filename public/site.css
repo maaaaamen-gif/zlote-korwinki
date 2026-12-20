@@ -289,8 +289,9 @@ fieldset:disabled .field, fieldset:disabled .source-switch { opacity: .5; }
 .winners-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 24px; }
 .winner-card { display: grid; gap: 12px; padding: 16px; border: 1px solid rgba(243, 192, 90, .28); border-radius: var(--r); background: var(--surface); }
 .winner-card > h3 { color: var(--gold-hi); font-size: 1.1rem; }
-.winner-card > h4 { margin: 0; font-size: 1rem; }
+.winner-card > h4, .winner-entry > h4 { margin: 0; font-size: 1rem; }
 .winner-card .clip-thumb { cursor: pointer; }
+.winner-entry { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .winner-votes { margin: 0; color: var(--muted); }
 .winner-empty { min-height: 120px; align-content: center; }
 .winner-empty p { margin: 0; color: var(--muted); }

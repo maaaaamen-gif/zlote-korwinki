@@ -2,6 +2,7 @@ const $ = (s) => document.querySelector(s);
 const PAGE_SIZE = 20;
 const MAX_CLIP_CONTRIBUTORS = 10;
 const MAX_RAIGBAITER_NOMINEES = 10;
+const BEST_CLIP_CATEGORY = "Najlepszy klip roku";
 const TABS = { galeria: "gallery", zwyciezcy: "winners", raigbaiter: "raigbaiter", admin: "admin" };
 const state = {
   categories: [],
@@ -81,11 +82,24 @@ window.addEventListener("popstate", () => showTab(TABS[location.hash.slice(1)] ?
 /* ---------- Ustawienia i etap konkursu ---------- */
 async function refreshSettings() {
   try {
-    state.settings = await api("/api/site-settings");
+    const [settings, categories] = await Promise.all([
+      api("/api/site-settings"),
+      api("/api/categories"),
+    ]);
+    state.settings = settings;
+    state.categories = categories.categories;
+    if (state.settings.nextVotingCategory && state.categories.includes(state.settings.nextVotingCategory)) {
+      state.filter = state.settings.nextVotingCategory;
+    } else if (state.settings.categoryVotingFinalized && state.settings.finalistCount > 0) {
+      state.filter = BEST_CLIP_CATEGORY;
+    } else if (!state.categories.includes(state.filter)) {
+      state.filter = state.categories[0] ?? "";
+    }
   } catch (error) {
     state.settings = null;
     toast(`Nie udało się pobrać ustawień: ${error.message}`, "err");
   }
+  renderChips();
   applySettings();
 }
 
@@ -94,8 +108,15 @@ function applySettings() {
   const voting = s?.votingCategories?.length ?? 0;
   $("#btn-tab-gallery").textContent = voting ? "Głosowanie i galeria" : "Galeria";
   $("#gallery-subtitle").textContent = voting
-    ? `Głosowanie trwa w ${voting} z ${state.categories.length} kategorii. Wybierz kategorię i wskaż najlepszy klip.`
-    : "Zobacz zgłoszone klipy. Głosowanie jeszcze się nie zaczęło.";
+    ? `Głosowanie trwa w ${voting} z ${state.categories.length} kategorii. Głosuj po kolei — teraz: ${s.nextVotingCategory ?? "brak kolejnej kategorii do głosowania"}.`
+    : s?.categoryVotingFinalized
+      ? "Głosowanie kategorii zakończone. Finał na najlepszy klip roku uruchomi administrator."
+      : "Zobacz klipy w wybranej kategorii. Głosowanie jeszcze się nie zaczęło.";
+  $("#voting-progress").textContent = voting
+    ? s.nextVotingCategory
+      ? `Następna do głosowania: ${s.nextVotingCategory}. Po oddaniu głosu odblokuje się kolejna.`
+      : "Dziękujemy — oddano już głosy we wszystkich aktywnych kategoriach."
+    : "Każdy może oddać po jednym anonimowym głosie w każdej kategorii.";
 }
 
 /* ---------- Galeria ---------- */
@@ -211,15 +232,24 @@ function createClipCard(clip, rank) {
     vote.type = "button";
     vote.className = `btn-secondary vote-button${clip.hasVoted ? " voted" : ""}`;
     vote.dataset.clipId = clip.id;
-    vote.textContent = clip.hasVoted ? "Twój głos" : clip.hasVotedCategory ? "Głos oddany" : "Głosuj";
-    vote.disabled = clip.hasVotedCategory;
+    const canVote = state.settings.nextVotingCategory === clip.category;
+    vote.textContent = clip.hasVotedCategory
+      ? clip.hasVoted ? "Twój głos" : "Głos oddany"
+      : canVote ? "Głosuj" : state.settings.nextVotingCategory
+        ? `Najpierw: ${state.settings.nextVotingCategory}`
+        : "Głosowanie zakończone";
+    vote.disabled = clip.hasVotedCategory || !canVote;
     vote.addEventListener("click", async () => {
       vote.disabled = true;
       try {
         const result = await api(`/api/clips/${encodeURIComponent(clip.id)}/vote`, { method: "POST" });
         count.textContent = `${result.votes} ${result.votes === 1 ? "głos" : "głosów"}`;
-        markCategoryVoted(clip.category, clip.id);
+        state.settings.nextVotingCategory = result.nextVotingCategory;
+        if (result.nextVotingCategory) state.filter = result.nextVotingCategory;
+        renderChips();
+        applySettings();
         toast("Twój głos został zapisany.", "ok");
+        await loadClips(true);
       } catch (error) {
         toast(error.message, "err");
         if (error.status === 409) {
@@ -237,23 +267,13 @@ function createClipCard(clip, rank) {
   return card;
 }
 
-function markCategoryVoted(category, selectedClipId) {
-  for (const card of document.querySelectorAll(".clip-card")) {
-    if (card.dataset.category !== category) continue;
-    const vote = card.querySelector(".vote-button");
-    vote.disabled = true;
-    vote.classList.toggle("voted", vote.dataset.clipId === selectedClipId);
-    vote.textContent = vote.dataset.clipId === selectedClipId ? "Twój głos" : "Głos oddany";
-  }
-}
-
 function renderChips() {
   const chips = $("#chips");
-  chips.replaceChildren(...["", ...state.categories].map((category) => {
+  chips.replaceChildren(...state.categories.map((category) => {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = state.filter === category ? "on" : "";
-    chip.textContent = category || "Wszystkie";
+    chip.textContent = category;
     chip.setAttribute("aria-pressed", String(state.filter === category));
     chip.addEventListener("click", () => {
       state.filter = category;
@@ -280,6 +300,10 @@ async function loadClips(reset = false) {
   if (state.filter) params.set("category", state.filter);
   try {
     const result = await api(`/api/clips?${params}`);
+    if (state.settings) {
+      state.settings.nextVotingCategory = result.nextVotingCategory;
+      applySettings();
+    }
     if (reset) grid.replaceChildren();
     const ranked = Boolean(state.filter) && state.settings?.votingCategories?.includes(state.filter);
     result.clips.forEach((clip, index) => {
@@ -306,23 +330,33 @@ new IntersectionObserver((entries) => {
   if (entries[0].isIntersecting && state.tab === "gallery" && state.page > 0) loadClips();
 }, { rootMargin: "400px" }).observe($("#gallery-sentinel"));
 
-function createWinnerCard(category, clip) {
+function createWinnerCard(category, clips) {
   const card = document.createElement("article");
   card.className = "winner-card";
   const heading = Object.assign(document.createElement("h3"), { textContent: category });
   card.append(heading);
-  if (!clip) {
+  if (clips.length === 0) {
     card.classList.add("winner-empty");
     card.append(Object.assign(document.createElement("p"), { textContent: "Brak głosów w tej kategorii." }));
     return card;
   }
-  card.append(createThumb(clip));
-  const title = Object.assign(document.createElement("h4"), { textContent: clip.caption });
-  const count = Object.assign(document.createElement("p"), {
-    className: "winner-votes",
-    textContent: `${clip.votes} ${clip.votes === 1 ? "głos" : "głosów"}`,
-  });
-  card.append(title, count);
+  if (clips.length > 1) {
+    card.append(Object.assign(document.createElement("p"), {
+      className: "winner-votes",
+      textContent: `Remis — ${clips.length} zwycięzców`,
+    }));
+  }
+  for (const clip of clips) {
+    const entry = document.createElement("div");
+    entry.className = "winner-entry";
+    entry.append(createThumb(clip));
+    entry.append(Object.assign(document.createElement("h4"), { textContent: clip.caption }));
+    entry.append(Object.assign(document.createElement("p"), {
+      className: "winner-votes",
+      textContent: `${clip.votes} ${clip.votes === 1 ? "głos" : "głosów"}`,
+    }));
+    card.append(entry);
+  }
   return card;
 }
 
@@ -333,8 +367,8 @@ async function loadWinners() {
   grid.replaceChildren();
   try {
     const result = await api("/api/winners");
-    const hasWinners = result.winners.some(({ clip }) => clip);
-    grid.replaceChildren(...result.winners.map(({ category, clip }) => createWinnerCard(category, clip)));
+    const hasWinners = result.winners.some(({ clips }) => clips.length > 0);
+    grid.replaceChildren(...result.winners.map(({ category, clips }) => createWinnerCard(category, clips)));
     $("#winners-empty").classList.toggle("hidden", hasWinners);
   } catch (error) {
     $("#winners-error").textContent = error.message;
@@ -542,23 +576,62 @@ async function saveRaigbaiterAdmin() {
 function updateAdminControls() {
   const uploads = state.settings?.uploadsEnabled === true;
   const enabled = state.settings?.votingCategories ?? [];
+  const finalized = state.settings?.categoryVotingFinalized === true;
   $("#admin-voting-status").textContent = uploads
     ? "Głosowanie na klipy jest zablokowane, gdy przesyłanie jest włączone."
-    : `Włączone w ${enabled.length} z ${state.categories.length} kategorii.`;
+    : finalized
+      ? `Głosowanie kategorii zamknięte. Przygotowano ${state.settings.finalistCount} finalistów.`
+      : `Włączone w ${enabled.length} z ${state.categories.length} kategorii. Głosy są odblokowywane po kolei.`;
+  $("#admin-finalists-status").textContent = finalized
+    ? state.settings.finalistCount > 0
+      ? "Finał „Najlepszy klip roku” jest gotowy. Włącz go osobno w ustawieniach kategorii, kiedy będzie na żywo."
+      : "Głosowanie zamknięte, ale nie było zwycięskich klipów z głosami do finału."
+    : "Zamknięcie zapisze zwycięzców kategorii, uwzględni remisy i przeniesie finalistów do osobnej kategorii. Zdjęcia z Artysty i Antyartysty roku nie trafią do finału.";
   $("#btn-delete-all-clips").disabled = state.saving || state.deletingAll || uploads;
-  $("#btn-enable-all-voting").disabled = state.saving || uploads;
-  $("#btn-disable-all-voting").disabled = state.saving || uploads || enabled.length === 0;
+  $("#btn-enable-all-voting").disabled = state.saving || uploads || finalized;
+  $("#btn-finalize-voting").disabled = state.saving || uploads || finalized
+    || !enabled.some((category) => category !== BEST_CLIP_CATEGORY);
   $("#admin-voting-categories").replaceChildren(...state.categories.map((category) => {
     const row = document.createElement("div");
     row.className = "admin-voting-category";
     const label = Object.assign(document.createElement("span"), { textContent: category });
     const on = enabled.includes(category);
     const button = Object.assign(document.createElement("button"), { type: "button", className: "btn-secondary", textContent: on ? "Wyłącz" : "Włącz" });
-    button.disabled = state.saving || uploads;
+    button.disabled = state.saving || uploads || (finalized && category !== BEST_CLIP_CATEGORY);
     button.addEventListener("click", () => saveSetting("votingCategory", !on, category));
     row.append(label, button);
     return row;
   }));
+}
+
+async function finalizeVoting() {
+  if (!window.confirm(
+    "Zamknąć głosowanie we wszystkich kategoriach i przenieść zwycięskie klipy do finału „Najlepszy klip roku”? Remisy przechodzą dalej, zdjęcia z Artysty i Antyartysty roku są wykluczone."
+  )) return;
+
+  state.saving = true;
+  updateAdminControls();
+  $("#admin-settings-error").classList.add("hidden");
+  try {
+    const result = await api("/api/admin/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ setting: "finalizeVoting" }),
+    });
+    state.settings = result.settings;
+    state.categories = (await api("/api/categories")).categories;
+    if (result.finalistCount > 0) state.filter = BEST_CLIP_CATEGORY;
+    renderChips();
+    applySettings();
+    await loadAdminClips(true);
+    toast(`Głosowanie zamknięte. Do finału przechodzi ${result.finalistCount} klipów.`, "ok");
+  } catch (error) {
+    $("#admin-settings-error").textContent = error.message;
+    $("#admin-settings-error").classList.remove("hidden");
+  } finally {
+    state.saving = false;
+    updateAdminControls();
+  }
 }
 
 async function saveSetting(setting, enabled, category) {
@@ -702,6 +775,20 @@ async function saveClipContributors() {
 async function manageClip(url, successMessage) {
   try {
     await api(url, { method: "DELETE" });
+    const [categoryResult, settings] = await Promise.all([
+      api("/api/categories"),
+      api("/api/site-settings"),
+    ]);
+    state.categories = categoryResult.categories;
+    state.settings = settings;
+    if (settings.nextVotingCategory && state.categories.includes(settings.nextVotingCategory)) {
+      state.filter = settings.nextVotingCategory;
+    } else if (!state.categories.includes(state.filter)) {
+      state.filter = state.categories[0] ?? "";
+    }
+    renderChips();
+    applySettings();
+    updateAdminControls();
     toast(successMessage, "ok");
     await loadAdminClips(true);
   } catch (error) {
@@ -718,6 +805,15 @@ async function deleteAllClips() {
   try {
     const result = await api("/api/admin/clips", { method: "DELETE" });
     state.adminPage = 0;
+    const [categoryResult, settings] = await Promise.all([
+      api("/api/categories"),
+      api("/api/site-settings"),
+    ]);
+    state.categories = categoryResult.categories;
+    state.settings = settings;
+    state.filter = state.categories[0] ?? "";
+    renderChips();
+    applySettings();
     toast(`Usunięto ${result.deletedClips} klipów i ${result.deletedMedia} plików.`, "ok");
   } catch (error) {
     toast(error.message, "err");
@@ -793,7 +889,7 @@ $("#btn-admin-logout").addEventListener("click", async () => {
   try { await api("/api/admin/logout", { method: "POST" }); showAdmin(false); } catch (error) { toast(error.message, "err"); }
 });
 $("#btn-enable-all-voting").addEventListener("click", () => saveSetting("votingAll", true));
-$("#btn-disable-all-voting").addEventListener("click", () => saveSetting("votingAll", false));
+$("#btn-finalize-voting").addEventListener("click", finalizeVoting);
 $("#btn-delete-all-clips").addEventListener("click", deleteAllClips);
 $("#btn-clean-duplicate-medal-links").addEventListener("click", cleanupDuplicateMedalLinks);
 $("#btn-admin-previous").addEventListener("click", () => { if (state.adminPage > 0) { state.adminPage -= 1; loadAdminClips(); } });
@@ -845,6 +941,7 @@ function spawnSparks() {
 (async function init() {
   try {
     state.categories = (await api("/api/categories")).categories;
+    state.filter = state.categories[0] ?? "";
   } catch (error) {
     toast(`Nie udało się pobrać kategorii: ${error.message}`, "err");
   }

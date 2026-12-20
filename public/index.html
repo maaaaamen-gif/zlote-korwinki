@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@100..150,500..900&family=Onest:wght@400..700&display=swap">
-  <link rel="stylesheet" href="/site.css?v=gala-11">
-  <script src="/app.js?v=gala-10" defer></script>
+  <link rel="stylesheet" href="/site.css?v=gala-12">
+  <script src="/app.js?v=gala-11" defer></script>
 </head>
 <body>
   <div class="aura" aria-hidden="true"><i></i><span class="grain"></span><div class="sparks" id="sparks"></div></div>
@@ -37,8 +37,8 @@
         <h2>Galeria konkursowa</h2>
         <p id="gallery-subtitle"></p>
         <div class="voting-info">
-          <strong>Jeden anonimowy głos w każdej kategorii</strong>
-          <span>Bez logowania — głos zapisuje się w tej przeglądarce.</span>
+          <strong>Głosowanie po kolei — jeden anonimowy głos na kategorię</strong>
+          <span id="voting-progress">Bez logowania — głos zapisuje się w tej przeglądarce.</span>
         </div>
       </div>
       <div class="gal">
@@ -99,8 +99,9 @@
           <div class="admin-voting">
             <div class="row left">
               <button id="btn-enable-all-voting" type="button" class="btn-secondary">Włącz wszystkie</button>
-              <button id="btn-disable-all-voting" type="button" class="btn-secondary">Wyłącz wszystkie</button>
+              <button id="btn-finalize-voting" type="button" class="btn-secondary danger">Zamknij głosowanie i wybierz finalistów</button>
             </div>
+            <p id="admin-finalists-status" class="notice" role="status"></p>
             <details><summary>Ustawienia poszczególnych kategorii</summary><div id="admin-voting-categories"></div></details>
           </div>
           <div class="admin-poll">
