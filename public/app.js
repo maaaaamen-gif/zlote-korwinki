@@ -21,8 +21,11 @@ const state = {
   contributorClip: null,
   selectedContributorIds: new Set(),
   poll: null,
-  selectedNomineeId: null,
   selectedRaigbaiterIds: new Set(),
+  selectedAwardNominees: new Map(),
+  openTeamAwards: new Set(),
+  raigbaiterAdminTotalVotes: 0,
+  raigbaiterFinalized: false,
 };
 
 function toast(message, type = "") {
@@ -377,85 +380,182 @@ async function loadWinners() {
 }
 
 function renderRaigbaiterPoll() {
-  const options = $("#raigbaiter-options");
-  options.replaceChildren();
+  const container = $("#raigbaiter-awards");
+  for (const card of container.querySelectorAll("details[data-award-id]")) {
+    if (card.open) state.openTeamAwards.add(card.dataset.awardId);
+    else state.openTeamAwards.delete(card.dataset.awardId);
+  }
+  container.replaceChildren();
   const poll = state.poll;
   if (!poll) return;
   $("#raigbaiter-title").textContent = poll.title;
-  $("#raigbaiter-description").textContent = poll.enabled
-    ? "Wybierz jedną osobę. Głosowanie jest anonimowe."
-    : "Głosowanie jest obecnie zamknięte.";
-  $("#raigbaiter-status").textContent = poll.enabled
-    ? poll.hasVoted ? "Twój anonimowy głos został już zapisany." : "Możesz oddać jeden głos z tej przeglądarki."
-    : "Administrator nie uruchomił jeszcze głosowania.";
+  $("#raigbaiter-description").textContent = poll.finalized
+    ? "Głosowanie zakończone. Zwycięzcy i remisy pozostają w tej zakładce."
+    : poll.enabled
+      ? "17 kategorii jest dostępnych równocześnie. Oddaj po jednym anonimowym głosie w każdej; w „Parze roku” i „Duecie roku” wybierz dwie osoby."
+      : "Głosowanie jest obecnie zamknięte.";
+  $("#raigbaiter-status").textContent = poll.finalized
+    ? "Oto końcowe wyniki głosowania Ekipy."
+    : poll.enabled
+      ? "Głosy są anonimowe i ograniczone do jednego na kategorię w tej przeglądarce."
+      : "Administrator nie uruchomił jeszcze głosowania.";
   $("#raigbaiter-status").classList.remove("hidden");
-  for (const nominee of poll.nominees) {
-    const option = document.createElement("button");
-    option.type = "button";
-    option.className = "raigbaiter-option";
-    option.setAttribute("aria-pressed", String(state.selectedNomineeId === nominee.id));
-    option.disabled = !poll.enabled || poll.hasVoted;
-    const avatar = Object.assign(document.createElement("img"), {
-      src: nominee.avatarUrl,
-      alt: "",
-      loading: "lazy",
+  const nomineesById = new Map(poll.nominees.map((nominee) => [nominee.id, nominee]));
+  for (const award of poll.awards) {
+    const card = document.createElement("details");
+    card.className = "team-award";
+    card.dataset.awardId = award.id;
+    card.open = poll.finalized || state.openTeamAwards.has(award.id);
+    card.addEventListener("toggle", () => {
+      if (card.open) state.openTeamAwards.add(award.id);
+      else state.openTeamAwards.delete(award.id);
     });
-    const details = document.createElement("span");
-    details.className = "raigbaiter-option-details";
-    details.append(
-      Object.assign(document.createElement("strong"), { textContent: nominee.displayName }),
-      Object.assign(document.createElement("small"), { textContent: `${nominee.votes} ${nominee.votes === 1 ? "głos" : "głosów"}` }),
-    );
-    const check = Object.assign(document.createElement("span"), {
-      className: "raigbaiter-check",
-      textContent: state.selectedNomineeId === nominee.id || poll.votedFor === nominee.id ? "✓" : "",
+
+    const summary = document.createElement("summary");
+    const summaryTitle = Object.assign(document.createElement("strong"), { textContent: award.title });
+    const totalVotes = award.results.reduce((sum, result) => sum + result.votes, 0);
+    const summaryStatus = Object.assign(document.createElement("small"), {
+      textContent: poll.finalized
+        ? award.winners.length > 1
+          ? "Remis"
+          : award.winners.length === 1 ? "Zwycięzca" : "Brak głosów"
+        : award.hasVoted
+          ? `Głos oddany · ${totalVotes} ${totalVotes === 1 ? "głos" : "głosów"}`
+          : `${award.selectionCount === 2 ? "Wybierz 2 osoby" : "Wybierz 1 osobę"} · ${totalVotes} ${totalVotes === 1 ? "głos" : "głosów"}`,
     });
-    check.setAttribute("aria-hidden", "true");
-    option.append(avatar, details, check);
-    option.addEventListener("click", () => {
-      state.selectedNomineeId = nominee.id;
-      renderRaigbaiterPoll();
-    });
-    options.append(option);
+    summary.append(summaryTitle, summaryStatus);
+    card.append(summary);
+
+    const selectedIds = new Set();
+    if (!poll.finalized) {
+      const options = document.createElement("div");
+      options.className = "team-award-options";
+      for (const nominee of poll.nominees) {
+        const selected = award.hasVoted
+          ? award.votedNomineeIds.includes(nominee.id)
+          : state.selectedAwardNominees.get(award.id)?.has(nominee.id) ?? false;
+        if (selected) selectedIds.add(nominee.id);
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "raigbaiter-option";
+        option.setAttribute("aria-pressed", String(selected));
+        option.disabled = !poll.enabled || award.hasVoted;
+        const avatar = Object.assign(document.createElement("img"), {
+          src: nominee.avatarUrl,
+          alt: "",
+          loading: "lazy",
+        });
+        const details = document.createElement("span");
+        details.className = "raigbaiter-option-details";
+        const nomineeVotes = award.results.find((result) => result.nomineeIds[0] === nominee.id)?.votes ?? 0;
+        details.append(
+          Object.assign(document.createElement("strong"), { textContent: nominee.displayName }),
+          Object.assign(document.createElement("small"), {
+            textContent: award.selectionCount === 2
+              ? "Wybierz dwie osoby"
+              : `${nomineeVotes} ${nomineeVotes === 1 ? "głos" : "głosów"}`,
+          }),
+        );
+        const check = Object.assign(document.createElement("span"), {
+          className: "raigbaiter-check",
+          textContent: selected ? "✓" : "",
+        });
+        check.setAttribute("aria-hidden", "true");
+        option.append(avatar, details, check);
+        option.addEventListener("click", () => {
+          const currentSelection = new Set(state.selectedAwardNominees.get(award.id) ?? []);
+          if (award.selectionCount === 1) {
+            state.selectedAwardNominees.set(award.id, new Set([nominee.id]));
+          } else if (currentSelection.has(nominee.id)) {
+            currentSelection.delete(nominee.id);
+            state.selectedAwardNominees.set(award.id, currentSelection);
+          } else if (currentSelection.size < award.selectionCount) {
+            currentSelection.add(nominee.id);
+            state.selectedAwardNominees.set(award.id, currentSelection);
+          } else {
+            toast("Wybierz dokładnie dwie osoby.", "err");
+            return;
+          }
+          state.openTeamAwards.add(award.id);
+          renderRaigbaiterPoll();
+        });
+        options.append(option);
+      }
+      card.append(options);
+    }
+
+    const results = document.createElement("ul");
+    results.className = "team-award-results";
+    const visibleResults = poll.finalized ? award.winners : award.results;
+    if (visibleResults.length === 0) {
+      results.append(Object.assign(document.createElement("li"), {
+        textContent: poll.finalized ? "Nie oddano głosów — brak zwycięzcy." : "Nie oddano jeszcze głosów.",
+      }));
+    } else {
+      for (const result of visibleResults) {
+        const names = result.nomineeIds
+          .map((id) => nomineesById.get(id)?.displayName ?? "Usunięty kandydat")
+          .join(" + ");
+        results.append(Object.assign(document.createElement("li"), {
+          textContent: poll.finalized
+            ? `${names} — ${result.votes} ${result.votes === 1 ? "głos" : "głosów"}${award.winners.length > 1 ? " · współzwycięzca" : " · zwycięzca"}`
+            : `${names} — ${result.votes} ${result.votes === 1 ? "głos" : "głosów"}`,
+        }));
+      }
+    }
+    card.append(results);
+
+    if (award.hasVoted && !poll.finalized) {
+      const ownVote = award.votedNomineeIds
+        .map((id) => nomineesById.get(id)?.displayName ?? "Usunięty kandydat")
+        .join(" + ");
+      card.append(Object.assign(document.createElement("p"), {
+        className: "notice",
+        textContent: `Twój anonimowy głos: ${ownVote}.`,
+      }));
+    } else if (poll.enabled && !poll.finalized) {
+      const voteButton = Object.assign(document.createElement("button"), {
+        type: "button",
+        className: "btn-primary",
+        textContent: "Oddaj głos",
+        disabled: selectedIds.size !== award.selectionCount,
+      });
+      voteButton.addEventListener("click", async () => {
+        voteButton.disabled = true;
+        try {
+          await api("/api/raigbaiter/vote", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ awardId: award.id, nomineeIds: [...selectedIds] }),
+          });
+          state.selectedAwardNominees.delete(award.id);
+          state.openTeamAwards.add(award.id);
+          toast("Twój anonimowy głos został zapisany.", "ok");
+          await loadRaigbaiterPoll();
+        } catch (error) {
+          toast(error.message, "err");
+          if (error.status === 409) await loadRaigbaiterPoll();
+          else voteButton.disabled = selectedIds.size !== award.selectionCount;
+        }
+      });
+      card.append(voteButton);
+    }
+    container.append(card);
   }
-  const voteButton = $("#btn-raigbaiter-vote");
-  voteButton.classList.toggle("hidden", !poll.enabled || poll.hasVoted || poll.nominees.length === 0);
-  voteButton.disabled = !state.selectedNomineeId;
 }
 
 async function loadRaigbaiterPoll() {
   $("#raigbaiter-error").classList.add("hidden");
   try {
     state.poll = await api("/api/raigbaiter");
-    state.selectedNomineeId = state.poll.votedFor ?? null;
     renderRaigbaiterPoll();
   } catch (error) {
     state.poll = null;
-    $("#raigbaiter-options").replaceChildren();
-    $("#btn-raigbaiter-vote").classList.add("hidden");
+    $("#raigbaiter-awards").replaceChildren();
     $("#raigbaiter-error").textContent = error.message;
     $("#raigbaiter-error").classList.remove("hidden");
   }
 }
-
-$("#btn-raigbaiter-vote").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  if (!state.selectedNomineeId) return;
-  button.disabled = true;
-  try {
-    await api("/api/raigbaiter/vote", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nomineeId: state.selectedNomineeId }),
-    });
-    toast("Twój anonimowy głos został zapisany.", "ok");
-    await loadRaigbaiterPoll();
-  } catch (error) {
-    toast(error.message, "err");
-    if (error.status === 409) await loadRaigbaiterPoll();
-    else button.disabled = false;
-  }
-});
 
 /* ---------- Panel administratora ---------- */
 const showAdmin = (loggedIn) => {
@@ -495,9 +595,12 @@ async function loadRaigbaiterAdmin() {
     state.discordUsers = poll.users;
     state.discordUsersError = null;
     state.selectedRaigbaiterIds = new Set(poll.nomineeIds);
-    $("#raigbaiter-admin-title").value = poll.title;
+    state.raigbaiterAdminTotalVotes = poll.totalVotes;
+    state.raigbaiterFinalized = poll.finalized;
     $("#raigbaiter-enabled").checked = poll.enabled;
-    renderRaigbaiterAdminUsers(poll.votes);
+    $("#raigbaiter-enabled").disabled = poll.finalized;
+    $("#btn-save-raigbaiter").disabled = poll.finalized;
+    renderRaigbaiterAdminUsers();
   } catch (error) {
     state.discordUsersError = error.message;
     $("#raigbaiter-admin-error").textContent = error.message;
@@ -505,7 +608,7 @@ async function loadRaigbaiterAdmin() {
   }
 }
 
-function renderRaigbaiterAdminUsers(votes = []) {
+function renderRaigbaiterAdminUsers() {
   const query = $("#raigbaiter-search").value.trim().toLocaleLowerCase();
   const users = state.discordUsers.filter((user) =>
     `${user.displayName} ${user.username}`.toLocaleLowerCase().includes(query)
@@ -517,13 +620,15 @@ function renderRaigbaiterAdminUsers(votes = []) {
       ? `Nie udało się pobrać użytkowników: ${state.discordUsersError}`
       : "Brak zaimportowanych użytkowników. Uruchom importera Discorda."
     : `Wybrano ${selectedCount} z ${MAX_RAIGBAITER_NOMINEES} kandydatów.`
-      + (votes.length ? ` Aktualne głosy: ${votes.map(({ count }) => count).reduce((sum, count) => sum + count, 0)}.` : "");
+      + ` Łącznie oddano ${state.raigbaiterAdminTotalVotes} głosów w kategoriach.`
+      + (state.raigbaiterFinalized ? " Wyniki są zamknięte i widoczne w zakładce Ekipa." : "");
   $("#raigbaiter-admin-status").textContent = note;
   list.replaceChildren(...users.map((user) => {
     const selected = state.selectedRaigbaiterIds.has(user.id);
     const option = Object.assign(document.createElement("button"), {
       type: "button",
       className: "raigbaiter-admin-option",
+      disabled: state.raigbaiterFinalized,
     });
     option.setAttribute("aria-pressed", String(selected));
     const avatar = Object.assign(document.createElement("img"), {
@@ -542,7 +647,7 @@ function renderRaigbaiterAdminUsers(votes = []) {
       } else {
         state.selectedRaigbaiterIds.add(user.id);
       }
-      renderRaigbaiterAdminUsers(votes);
+      renderRaigbaiterAdminUsers();
     });
     return option;
   }));
@@ -557,19 +662,18 @@ async function saveRaigbaiterAdmin() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title: $("#raigbaiter-admin-title").value,
         enabled: $("#raigbaiter-enabled").checked,
         nomineeIds: [...state.selectedRaigbaiterIds],
       }),
     });
-    toast("Ankieta została zapisana.", "ok");
+    toast("Głosowanie Ekipy zostało zapisane.", "ok");
     await loadRaigbaiterAdmin();
     if (state.tab === "raigbaiter") await loadRaigbaiterPoll();
   } catch (error) {
     $("#raigbaiter-admin-error").textContent = error.message;
     $("#raigbaiter-admin-error").classList.remove("hidden");
   } finally {
-    saveButton.disabled = false;
+    saveButton.disabled = state.raigbaiterFinalized;
   }
 }
 
@@ -577,6 +681,11 @@ function updateAdminControls() {
   const uploads = state.settings?.uploadsEnabled === true;
   const enabled = state.settings?.votingCategories ?? [];
   const finalized = state.settings?.categoryVotingFinalized === true;
+  $("#admin-uploads-status").textContent = uploads
+    ? "Przesyłanie klipów jest włączone."
+    : "Przesyłanie klipów jest wyłączone; istniejące klipy pozostają dostępne.";
+  $("#btn-toggle-uploads").textContent = uploads ? "Wyłącz zgłoszenia" : "Włącz zgłoszenia";
+  $("#btn-toggle-uploads").disabled = state.saving || state.deletingAll || (finalized && !uploads);
   $("#admin-voting-status").textContent = uploads
     ? "Głosowanie na klipy jest zablokowane, gdy przesyłanie jest włączone."
     : finalized
@@ -584,9 +693,9 @@ function updateAdminControls() {
       : `Włączone w ${enabled.length} z ${state.categories.length} kategorii. Głosy są odblokowywane po kolei.`;
   $("#admin-finalists-status").textContent = finalized
     ? state.settings.finalistCount > 0
-      ? "Finał „Najlepszy klip roku” jest gotowy. Włącz go osobno w ustawieniach kategorii, kiedy będzie na żywo."
-      : "Głosowanie zamknięte, ale nie było zwycięskich klipów z głosami do finału."
-    : "Zamknięcie zapisze zwycięzców kategorii, uwzględni remisy i przeniesie finalistów do osobnej kategorii. Zdjęcia z Artysty i Antyartysty roku nie trafią do finału.";
+      ? "Finał „Najlepszy klip roku” jest gotowy. Włącz go osobno w ustawieniach kategorii, kiedy będzie na żywo. Głosowanie Ekipy jest zamknięte; jej zwycięzcy i remisy pozostają w tej zakładce."
+      : "Głosowanie zamknięte, ale nie było zwycięskich klipów z głosami do finału. Wyniki Ekipy pozostają w jej zakładce."
+    : "Zamknięcie zapisze zwycięzców kategorii, uwzględni remisy i przeniesie finalistów klipów do osobnej kategorii. Zdjęcia z Artysty i Antyartysty roku ani wyniki Ekipy nie będą przenoszone.";
   $("#btn-delete-all-clips").disabled = state.saving || state.deletingAll || uploads;
   $("#btn-enable-all-voting").disabled = state.saving || uploads || finalized;
   $("#btn-finalize-voting").disabled = state.saving || uploads || finalized
@@ -606,7 +715,7 @@ function updateAdminControls() {
 
 async function finalizeVoting() {
   if (!window.confirm(
-    "Zamknąć głosowanie we wszystkich kategoriach i przenieść zwycięskie klipy do finału „Najlepszy klip roku”? Remisy przechodzą dalej, zdjęcia z Artysty i Antyartysty roku są wykluczone."
+    "Zamknąć głosowanie we wszystkich kategoriach? Zwycięskie klipy (z remisami) przejdą do finału „Najlepszy klip roku”, a głosowanie Ekipy zostanie zamknięte i pokaże zwycięzców oraz remisy w swojej zakładce. Wyniki Ekipy nie będą przenoszone."
   )) return;
 
   state.saving = true;
@@ -623,8 +732,8 @@ async function finalizeVoting() {
     if (result.finalistCount > 0) state.filter = BEST_CLIP_CATEGORY;
     renderChips();
     applySettings();
-    await loadAdminClips(true);
-    toast(`Głosowanie zamknięte. Do finału przechodzi ${result.finalistCount} klipów.`, "ok");
+    await Promise.all([loadAdminClips(true), loadRaigbaiterAdmin()]);
+    toast(`Głosowanie zamknięte. Do finału przechodzi ${result.finalistCount} klipów; wyniki Ekipy są w jej zakładce.`, "ok");
   } catch (error) {
     $("#admin-settings-error").textContent = error.message;
     $("#admin-settings-error").classList.remove("hidden");
@@ -654,6 +763,14 @@ async function saveSetting(setting, enabled, category) {
     state.saving = false;
     updateAdminControls();
   }
+}
+
+async function toggleUploads() {
+  const enableUploads = state.settings?.uploadsEnabled !== true;
+  if (enableUploads && !window.confirm(
+    "Włączyć przesyłanie klipów? Głosowanie na klipy zostanie wyłączone."
+  )) return;
+  await saveSetting("uploadsEnabled", enableUploads);
 }
 
 function createAdminRow(clip) {
@@ -888,6 +1005,7 @@ $("#admin-login-form").addEventListener("submit", async (event) => {
 $("#btn-admin-logout").addEventListener("click", async () => {
   try { await api("/api/admin/logout", { method: "POST" }); showAdmin(false); } catch (error) { toast(error.message, "err"); }
 });
+$("#btn-toggle-uploads").addEventListener("click", toggleUploads);
 $("#btn-enable-all-voting").addEventListener("click", () => saveSetting("votingAll", true));
 $("#btn-finalize-voting").addEventListener("click", finalizeVoting);
 $("#btn-delete-all-clips").addEventListener("click", deleteAllClips);

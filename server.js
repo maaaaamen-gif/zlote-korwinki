@@ -25,7 +25,13 @@ import {
   publicDiscordUser,
 } from "./src/discord-users.js";
 import { findDuplicateMedalLinkIds } from "./src/clip-deduplication.js";
-import { normalizeRaigbaiterPollInput } from "./src/raigbaiter-poll.js";
+import {
+  normalizeRaigbaiterPollInput,
+  normalizeRaigbaiterVoteInput,
+  MAX_RAIGBAITER_NOMINEES,
+  RAIGBAITER_AWARDS,
+  selectRaigbaiterAwardWinners,
+} from "./src/raigbaiter-poll.js";
 import { parseByteRange } from "./src/http-range.js";
 import {
   BEST_CLIP_CATEGORY,
@@ -152,20 +158,30 @@ async function getSiteSettings() {
 
 async function getRaigbaiterSettings() {
   const saved = await settings.findOne({ _id: "site" });
+  const finalized = saved?.raigbaiterFinalized === true || saved?.categoryVotingFinalized === true;
   return {
-    title: saved?.raigbaiterTitle ?? "Raigbaiter roku",
-    enabled: saved?.raigbaiterEnabled === true,
+    title: "Ekipa",
+    enabled: saved?.raigbaiterEnabled === true && !finalized,
+    finalized,
     nomineeIds: Array.isArray(saved?.raigbaiterNomineeIds) ? saved.raigbaiterNomineeIds : [],
     version: Number.isInteger(saved?.raigbaiterPollVersion) ? saved.raigbaiterPollVersion : 1,
   };
 }
 
-async function getRaigbaiterVoteCounts(version) {
+async function getRaigbaiterAwardResults(version) {
   const rows = await raigbaiterVotes.aggregate([
     { $match: { pollVersion: version } },
-    { $group: { _id: "$nomineeId", votes: { $sum: 1 } } },
+    { $group: { _id: { awardId: "$awardId", nomineeIds: "$nomineeIds" }, votes: { $sum: 1 } } },
+    { $sort: { votes: -1 } },
   ]).toArray();
-  return new Map(rows.map((row) => [row._id, row.votes]));
+  const results = new Map(RAIGBAITER_AWARDS.map(({ id }) => [id, []]));
+  for (const row of rows) {
+    results.get(row._id.awardId)?.push({
+      nomineeIds: row._id.nomineeIds,
+      votes: row.votes,
+    });
+  }
+  return results;
 }
 
 function readCookie(request, name) {
@@ -369,6 +385,11 @@ async function finalizeCategoryVoting() {
   return mongoClient.withSession((session) => session.withTransaction(async () => {
     const current = await settings.findOne({ _id: "site" }, { session });
     if (current?.categoryVotingFinalized === true) {
+      await settings.updateOne(
+        { _id: "site" },
+        { $set: { raigbaiterEnabled: false, raigbaiterFinalized: true } },
+        { session },
+      );
       return {
         finalistCount: Array.isArray(current.bestClipFinalists) ? current.bestClipFinalists.length : 0,
       };
@@ -406,6 +427,8 @@ async function finalizeCategoryVoting() {
           categoryVotingFinalized: true,
           categoryWinners,
           bestClipFinalists: finalistIds,
+          raigbaiterEnabled: false,
+          raigbaiterFinalized: true,
         },
       },
       { session },
@@ -503,22 +526,30 @@ app.get("/api/raigbaiter", async (request, response, next) => {
       ).toArray()
       : [];
     const userById = new Map(users.map((user) => [user._id, publicDiscordUser(user)]));
-    const counts = await getRaigbaiterVoteCounts(poll.version);
+    const results = await getRaigbaiterAwardResults(poll.version);
+    const winners = poll.finalized ? selectRaigbaiterAwardWinners(results) : null;
     const voterId = readVoterCookie(request);
-    const ownVote = voterId
-      ? await raigbaiterVotes.findOne({ voterId, pollVersion: poll.version }, { projection: { nomineeId: 1 } })
-      : null;
+    const ownVotes = voterId
+      ? await raigbaiterVotes.find(
+        { voterId, pollVersion: poll.version },
+        { projection: { awardId: 1, nomineeIds: 1 } },
+      ).toArray()
+      : [];
+    const ownVoteByAward = new Map(ownVotes.map((vote) => [vote.awardId, vote.nomineeIds]));
     return response
       .set("Cache-Control", "no-store")
       .json({
         title: poll.title,
         enabled: poll.enabled,
-        nominees: poll.nomineeIds
-          .map((id) => userById.get(id))
-          .filter(Boolean)
-          .map((user) => ({ ...user, votes: counts.get(user.id) ?? 0 })),
-        hasVoted: Boolean(ownVote),
-        votedFor: ownVote?.nomineeId ?? null,
+        finalized: poll.finalized,
+        nominees: poll.nomineeIds.map((id) => userById.get(id)).filter(Boolean),
+        awards: RAIGBAITER_AWARDS.map((award) => ({
+          ...award,
+          results: results.get(award.id) ?? [],
+          winners: winners?.get(award.id) ?? [],
+          hasVoted: ownVoteByAward.has(award.id),
+          votedNomineeIds: ownVoteByAward.get(award.id) ?? [],
+        })),
       });
   } catch (error) {
     return next(error);
@@ -690,12 +721,12 @@ app.get("/api/admin/raigbaiter", requireAdmin, async (_request, response, next) 
         { projection: { username: 1, displayName: 1, avatarUrl: 1 } },
       ).sort({ displayName: 1, _id: 1 }).toArray(),
     ]);
-    const counts = await getRaigbaiterVoteCounts(poll.version);
     return response.json({
       title: poll.title,
       enabled: poll.enabled,
       nomineeIds: poll.nomineeIds,
-      votes: poll.nomineeIds.map((id) => ({ nomineeId: id, count: counts.get(id) ?? 0 })),
+      totalVotes: await raigbaiterVotes.countDocuments({ pollVersion: poll.version }),
+      finalized: poll.finalized,
       users: users.map(publicDiscordUser),
     });
   } catch (error) {
@@ -717,22 +748,31 @@ app.patch("/api/admin/raigbaiter", requireSameOrigin, requireAdmin, async (reque
     }
 
     const current = await getRaigbaiterSettings();
+    if (current.finalized) {
+      return response.status(409).json({ error: "Głosowanie Ekipy zostało już zamknięte." });
+    }
+    const newNomineeIds = new Set(pollInput.nomineeIds);
     const nomineesChanged = current.nomineeIds.length !== pollInput.nomineeIds.length
-      || current.nomineeIds.some((id, index) => id !== pollInput.nomineeIds[index]);
+      || current.nomineeIds.some((id) => !newNomineeIds.has(id));
     const version = nomineesChanged ? current.version + 1 : current.version;
-    await settings.updateOne(
-      { _id: "site" },
+    const updated = await settings.updateOne(
+      {
+        _id: "site",
+        raigbaiterFinalized: { $ne: true },
+        categoryVotingFinalized: { $ne: true },
+      },
       {
         $set: {
-          raigbaiterTitle: pollInput.title,
           raigbaiterEnabled: pollInput.enabled,
           raigbaiterNomineeIds: pollInput.nomineeIds,
           raigbaiterPollVersion: version,
         },
       },
-      { upsert: true },
     );
-    return response.json({ title: pollInput.title, enabled: pollInput.enabled, nomineeIds: pollInput.nomineeIds });
+    if (updated.matchedCount === 0) {
+      return response.status(409).json({ error: "Głosowanie Ekipy zostało już zamknięte." });
+    }
+    return response.json({ title: "Ekipa", enabled: pollInput.enabled, nomineeIds: pollInput.nomineeIds });
   } catch (error) {
     return next(error);
   }
@@ -1263,34 +1303,47 @@ app.post("/api/clips/:id/vote", voteLimiter, async (request, response, next) => 
 });
 
 app.post("/api/raigbaiter/vote", voteLimiter, requireSameOrigin, async (request, response, next) => {
-  const { nomineeId } = request.body ?? {};
-  if (typeof nomineeId !== "string" || !/^\d{17,20}$/.test(nomineeId)) {
-    return response.status(400).json({ error: "Wybierz prawidłowego kandydata." });
-  }
   try {
     const poll = await getRaigbaiterSettings();
     if (!poll.enabled) {
       return response.status(403).json({ error: "Głosowanie jest obecnie zamknięte." });
     }
-    if (!poll.nomineeIds.includes(nomineeId)) {
-      return response.status(400).json({ error: "Wybrany użytkownik nie jest kandydatem w tej ankiecie." });
-    }
+    const vote = normalizeRaigbaiterVoteInput(request.body, poll.nomineeIds);
     const voterId = readVoterCookie(request) ?? getVoterId(request, response);
+    let voteRecorded;
     try {
-      await raigbaiterVotes.insertOne({
-        pollVersion: poll.version,
-        voterId,
-        nomineeId,
-        createdAt: new Date(),
-      });
+      voteRecorded = await mongoClient.withSession((session) => session.withTransaction(async () => {
+        const activePoll = await settings.updateOne(
+          {
+            _id: "site",
+            raigbaiterEnabled: true,
+            raigbaiterFinalized: { $ne: true },
+            categoryVotingFinalized: { $ne: true },
+            raigbaiterPollVersion: poll.version,
+          },
+          { $inc: { raigbaiterVoteWriteGuard: 1 } },
+          { session },
+        );
+        if (activePoll.matchedCount === 0) return false;
+        await raigbaiterVotes.insertOne({
+          pollVersion: poll.version,
+          voterId,
+          awardId: vote.awardId,
+          nomineeIds: vote.nomineeIds,
+          createdAt: new Date(),
+        }, { session });
+        return true;
+      }));
     } catch (error) {
       if (error.code === 11000) {
-        return response.status(409).json({ error: "Z tej przeglądarki oddano już głos w tej ankiecie." });
+        return response.status(409).json({ error: "Z tej przeglądarki oddano już głos w tej kategorii." });
       }
       throw error;
     }
-    const counts = await getRaigbaiterVoteCounts(poll.version);
-    return response.json({ votes: counts.get(nomineeId) ?? 0 });
+    if (!voteRecorded) {
+      return response.status(409).json({ error: "Głosowanie zostało zamknięte lub zmienione." });
+    }
+    return response.json({ success: true });
   } catch (error) {
     return next(error);
   }
@@ -1341,13 +1394,64 @@ export async function connectToDatabase() {
       votes.createIndex({ clipId: 1, voterId: 1 }, { unique: true }),
       votes.createIndex({ clipId: 1 }),
       votes.createIndex({ category: 1, clipId: 1 }),
-      raigbaiterVotes.createIndex({ pollVersion: 1, voterId: 1 }, { unique: true }),
       settings.updateOne(
         { _id: "site" },
         { $setOnInsert: defaultSiteSettings },
         { upsert: true },
       ),
     ]);
+    await raigbaiterVotes.createIndex(
+      { pollVersion: 1, voterId: 1, awardId: 1 },
+      { unique: true },
+    );
+    const legacyRaigbaiterIndex = (await raigbaiterVotes.indexes()).find((index) =>
+      index.unique === true
+      && index.key.pollVersion === 1
+      && index.key.voterId === 1
+      && Object.keys(index.key).length === 2
+    );
+    if (legacyRaigbaiterIndex) {
+      try {
+        await raigbaiterVotes.dropIndex(legacyRaigbaiterIndex.name);
+      } catch (error) {
+        if (error.code !== 27) throw error;
+      }
+    }
+    await settings.updateOne(
+      { _id: "site", raigbaiterVoteSchemaVersion: { $ne: 2 } },
+      {
+        $inc: { raigbaiterPollVersion: 1 },
+        $set: { raigbaiterVoteSchemaVersion: 2 },
+      },
+    );
+    if (process.env.VERCEL === "1") {
+      const launchFilter = {
+        _id: "site",
+        clipVotingLaunchConfigured: { $ne: 1 },
+        categoryVotingFinalized: { $ne: true },
+      };
+      const launchSettings = await settings.findOne(launchFilter);
+      if (launchSettings) {
+        const hasTenNominees = Array.isArray(launchSettings.raigbaiterNomineeIds)
+          && new Set(launchSettings.raigbaiterNomineeIds).size === MAX_RAIGBAITER_NOMINEES;
+        const validNomineeCount = hasTenNominees
+          ? await discordUsers.countDocuments({ _id: { $in: launchSettings.raigbaiterNomineeIds } })
+          : 0;
+        await settings.updateOne(
+          launchFilter,
+          {
+            $set: {
+              uploadsEnabled: false,
+              votingCategories: [...CATEGORIES],
+              votingEnabled: true,
+              clipVotingLaunchConfigured: 1,
+              raigbaiterEnabled: validNomineeCount === MAX_RAIGBAITER_NOMINEES
+                && launchSettings.raigbaiterFinalized !== true,
+            },
+          },
+        );
+      }
+    }
     if (process.env.VERCEL !== "1") await migrateVotesToCategoryLimit();
     await votes.createIndex({ voterId: 1, category: 1 }, { unique: true });
     const savedSettings = await settings.findOne({ _id: "site" });

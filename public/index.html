@@ -25,7 +25,7 @@
       <nav class="tabs" aria-label="Główna nawigacja">
         <button id="btn-tab-gallery" class="tab" type="button">Galeria</button>
         <button id="btn-tab-winners" class="tab" type="button">Zwycięzcy</button>
-        <button id="btn-tab-raigbaiter" class="tab" type="button">Raigbaiter roku</button>
+        <button id="btn-tab-raigbaiter" class="tab" type="button">Ekipa</button>
         <button id="btn-tab-admin" class="tab" type="button">Admin</button>
       </nav>
     </div>
@@ -68,13 +68,12 @@
 
     <section id="section-raigbaiter" class="view hidden">
       <div class="gal-head">
-        <h2 id="raigbaiter-title">Raigbaiter roku</h2>
-        <p id="raigbaiter-description">Wybierz jedną osobę. Głosowanie jest anonimowe.</p>
+        <h2 id="raigbaiter-title">Ekipa</h2>
+        <p id="raigbaiter-description">17 kategorii, jeden anonimowy głos w każdej. W „Parze roku” i „Duecie roku” wybierz dwie osoby.</p>
       </div>
       <p id="raigbaiter-error" class="error hidden" role="alert"></p>
       <p id="raigbaiter-status" class="notice hidden" role="status"></p>
-      <div id="raigbaiter-options" class="raigbaiter-options"></div>
-      <div class="row"><button id="btn-raigbaiter-vote" class="btn-primary hidden" type="button" disabled>Oddaj głos</button></div>
+      <div id="raigbaiter-awards" class="team-awards"></div>
     </section>
 
     <section id="section-admin" class="view hidden">
@@ -94,6 +93,10 @@
           <div class="admin-bar"><h3>Ustawienia konkursu</h3><button id="btn-admin-logout" type="button" class="btn-secondary">Wyloguj</button></div>
           <p id="admin-settings-error" class="error hidden" role="alert"></p>
           <div class="admin-setting">
+            <div><strong>Przyjmowanie zgłoszeń</strong><p id="admin-uploads-status"></p></div>
+            <button id="btn-toggle-uploads" type="button" class="btn-secondary">Wyłącz zgłoszenia</button>
+          </div>
+          <div class="admin-setting">
             <div><strong>Głosowanie w kategoriach</strong><p id="admin-voting-status"></p></div>
           </div>
           <div class="admin-voting">
@@ -105,11 +108,8 @@
             <details><summary>Ustawienia poszczególnych kategorii</summary><div id="admin-voting-categories"></div></details>
           </div>
           <div class="admin-poll">
-            <h3>Głosowanie „Raigbaiter roku”</h3>
-            <div class="field">
-              <label for="raigbaiter-admin-title">Tytuł ankiety</label>
-              <input id="raigbaiter-admin-title" type="text" maxlength="80" value="Raigbaiter roku">
-            </div>
+            <h3>Głosowanie „Ekipa”</h3>
+            <p>17 kategorii jest dostępnych równocześnie. Każdy może oddać po jednym anonimowym głosie w każdej; w „Parze roku” i „Duecie roku” wybiera dwie osoby.</p>
             <div class="field">
               <label for="raigbaiter-search">Wybierz kandydatów z importowanej listy Discorda</label>
               <input id="raigbaiter-search" type="search" autocomplete="off" placeholder="Szukaj użytkownika">

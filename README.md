@@ -12,11 +12,11 @@ Node.js/Express app deployable on Render or Vercel. MongoDB Atlas stores clips, 
 6. Generate a session-signing secret with `openssl rand -base64 48` and set it as `ADMIN_SESSION_SECRET` in Render. Keep this secret private as well.
 7. Deploy and use the `onrender.com` URL shown for the service. This app's API and static site are served by the same Node.js service.
 
-The administrator signs in from the **Admin** tab. The signed admin session is stored in a secure, HTTP-only cookie and expires after 12 hours. Admins can manage existing clips, clear clip votes, configure category voting, and select up to ten imported Discord users for the public “Raigbaiter roku” poll. The special poll accepts one anonymous vote per browser cookie; changing its nominee list starts a new poll version without deleting past votes.
+The administrator signs in from the **Admin** tab. The signed admin session is stored in a secure, HTTP-only cookie and expires after 12 hours. Admins can enable or disable clip submissions, manage existing clips, clear clip votes, configure category voting, and select up to ten imported Discord users for **Ekipa**. Ekipa has 17 simultaneous awards, with one anonymous vote per browser cookie in each award; “Para roku” and “Duet roku” accept a pair. Changing the nominee list starts a new poll version without deleting past votes.
 
 Clip voting is anonymous and does not require an account. The administrator enables categories in the admin panel; visitors can vote in only the next enabled category, and each next category unlocks after a vote. A random, HTTP-only browser cookie enforces one vote per category from that browser; it is not tied to a name or email. Clearing browser data or switching devices can create a new anonymous voter, so this cannot guarantee one vote per human without identity verification. The gallery always starts in a single category and has no all-clips filter.
 
-When category voting is finished, the administrator uses **Zamknij głosowanie i wybierz finalistów**. The site stores every category winner, advances all tied winners except entries from “Artysta roku” and “Antyartysta roku” to “Najlepszy klip roku”, and closes voting. The final category appears only after finalists are prepared; the administrator must enable its voting manually when the final round goes live.
+When category voting is finished, the administrator uses **Zamknij głosowanie i wybierz finalistów**. The site stores every category winner, advances all tied clip winners except entries from “Artysta roku” and “Antyartysta roku” to “Najlepszy klip roku”, and closes clip voting. It also closes Ekipa; its winners and any ties remain in the Ekipa tab and are never moved into the clip final. The final category appears only after finalists are prepared; the administrator must enable its voting manually when the final round goes live.
 
 The public clip-submission page has been removed. To permanently clear the gallery, the database must have submissions disabled before using **Usuń wszystkie klipy** in the admin panel; this deletes every clip, clip vote, and stored media file.
 
@@ -32,6 +32,8 @@ Render Free web services spin down after inactivity and have an ephemeral local 
 4. Deploy and set the importer's `IMPORT_API_URL` to the Vercel deployment origin.
 
 The app's existing media remains in MongoDB GridFS and is streamed by the API. Moving the site to Vercel does not remove media bandwidth usage; media delivery is then counted by the new host. For sustained video traffic, move media to an object-storage/CDN service. The media endpoint supports HTTP byte ranges to avoid downloading an entire video when only part is played.
+
+On the next Vercel database initialization, a one-time setup disables clip submissions and enables voting in all regular clip categories. It also opens Ekipa if ten selected nominees still exist in the imported Discord member list. The Admin tab can change submissions later; re-enabling them also closes clip voting.
 
 ## Import clips from Discord
 
